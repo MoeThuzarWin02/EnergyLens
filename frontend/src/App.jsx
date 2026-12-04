@@ -7,6 +7,11 @@ import {
   observeAuthState,
 } from "./services/authService";
 
+import {
+  getEnergyLensRecords,
+  getEnergyLensStatistics,
+} from "./services/energyLensDataService";
+
 import { getCurrentUserProfile } from "./services/userService";
 
 import { BrowserMultiFormatReader } from "@zxing/browser";
@@ -2698,6 +2703,23 @@ const handleLogout = async () => {
     setNotice("Unable to log out. Please try again.");
   }
 };
+
+  // TEST FIRESTORE ENERGY DATA
+useEffect(() => {
+  const testEnergyData = async () => {
+    try {
+      const records = await getEnergyLensRecords("F001", 10);
+      const stats = await getEnergyLensStatistics("F001");
+
+      console.log("F001 energy records:", records);
+      console.log("F001 statistics:", stats);
+    } catch (error) {
+      console.error("Energy data test failed:", error);
+    }
+  };
+
+  testEnergyData();
+}, []);
 
   const fileInputRef = useRef(null);
 
