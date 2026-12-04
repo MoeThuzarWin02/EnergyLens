@@ -192,3 +192,27 @@ export async function archiveFacility(
 
   return true;
 }
+
+
+// Get synthetic EnergyLens testing facilities only
+export async function getEnergyLensFacilities() {
+  const q = query(
+    facilitiesRef,
+    where(
+      "dataOrigin",
+      "==",
+      "ENERGYLENS_SYNTHETIC_MASTER"
+    ),
+    orderBy("facilityName", "asc")
+  );
+
+  const snapshot = await getDocs(q);
+
+  return snapshot.docs
+    .map((item) => ({
+      facilityId: item.id,
+      ...item.data(),
+      active: item.data().active !== false,
+    }))
+    .filter((facility) => facility.active);
+}
