@@ -90,7 +90,7 @@ async function validateRelationships(equipmentId, energyId) {
 
   const energyRef = doc(
     db,
-    COLLECTIONS.ENERGY_RECORDS,
+    COLLECTIONS.ENERGY_DATA,
     energyId
   );
 

@@ -43,6 +43,11 @@ import {
   X,
 } from "lucide-react";
 import "./ManagerDashboard.css";
+import {
+  getAllManagerRecords,
+  updateManagerRecord,
+  deleteManagerRecord,
+} from "./services/managerRecordService";
 
 const EMPTY_RECORDS = {};
 
@@ -148,6 +153,39 @@ function Modal({ title, onClose, children, className = "" }) {
   );
 }
 
+// Safely display Firestore values in React
+function formatRecordValue(value) {
+  if (value === null || value === undefined || value === "") {
+    return "—";
+  }
+
+  // Firestore Timestamp
+  if (typeof value?.toDate === "function") {
+    return value.toDate().toLocaleString();
+  }
+
+  // JavaScript Date
+  if (value instanceof Date) {
+    return value.toLocaleString();
+  }
+
+  // Primitive values
+  if (
+    typeof value === "string" ||
+    typeof value === "number" ||
+    typeof value === "boolean"
+  ) {
+    return String(value);
+  }
+
+  // Arrays and objects
+  if (Array.isArray(value)) {
+    return value.map(formatRecordValue).join(", ");
+  }
+
+  return JSON.stringify(value);
+}
+
 export default function ManagerDashboard({
   currentUser,
   onSavePhoto,
@@ -166,6 +204,9 @@ export default function ManagerDashboard({
   const [facilitiesError, setFacilitiesError] = useState("");
   const [facilitySaving, setFacilitySaving] = useState(false);
   const [managedRecords, setManagedRecords] = useState(records || EMPTY_RECORDS);
+  const [recordsLoading, setRecordsLoading] = useState(true);
+  const [recordsError, setRecordsError] = useState("");
+  const [recordSaving, setRecordSaving] = useState(false);
   const [searchTerm, setSearchTerm] = useState("");
   const [recordCategory, setRecordCategory] = useState("All");
   const [editingRecord, setEditingRecord] = useState(null);
@@ -279,6 +320,45 @@ export default function ManagerDashboard({
       cancelled = true;
     };
   }, []);
+
+  // Load actual records from Firestore
+
+  // Load all Manager records from Firestore
+  useEffect(() => {
+    let cancelled = false;
+
+    async function loadManagerRecords() {
+      try {
+        setRecordsLoading(true);
+        setRecordsError("");
+
+        const result = await getAllManagerRecords();
+
+        if (!cancelled) {
+          setManagedRecords(result);
+        }
+      } catch (error) {
+        console.error("Manager records loading error:", error);
+
+        if (!cancelled) {
+          setRecordsError(
+            error.message || "Unable to load records."
+          );
+        }
+      } finally {
+        if (!cancelled) {
+          setRecordsLoading(false);
+        }
+      }
+    }
+
+    loadManagerRecords();
+
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
 
   const allRecords = useMemo(
     () => Object.entries(managedRecords || {}).flatMap(([category, items]) =>
@@ -659,56 +739,134 @@ const saveFacilityAssignments = async (event) => {
 };
 
 
-  const openRecordEditor = (record) => {
-    const editableFields = Object.fromEntries(
-      Object.entries(record).filter(([key, value]) =>
-        !["id", "savedAt", "updatedAt", "category"].includes(key) &&
-        (value === null || ["string", "number", "boolean"].includes(typeof value))
-      ).map(([key, value]) => [key, value ?? ""])
-    );
-    setEditingRecord(record);
-    setRecordEditValues(editableFields);
-  };
+  
+const openRecordEditor = (record) => {
+  const editableFields = Object.fromEntries(
+    Object.entries(record)
+      .filter(([key, value]) =>
+        ![
+          // System identifiers
+          "id",
+          "savedAt",
+          "updatedAt",
+          "createdAt",
+          "created_at",
+          "updated_at",
 
-  const saveRecordEdit = (event) => {
-    event.preventDefault();
-    if (!editingRecord) return;
+          // Audit fields
+          "created_by",
+          "updated_by",
+
+          // Manager metadata
+          "category",
+          "firestoreCollection",
+
+          // Test data metadata
+          "is_test_data",
+          "dataOrigin",
+          "sourceFile",
+        ].includes(key) &&
+
+        // Protect primary keys and foreign keys
+        !key.endsWith("_id") &&
+        !key.endsWith("Id") &&
+        !key.endsWith("Ref") &&
+        !key.endsWith("_ref") &&
+
+        // Only allow simple editable values
+        (value === null ||
+          ["string", "number", "boolean"].includes(typeof value))
+      )
+      .map(([key, value]) => [key, value ?? ""])
+  );
+
+  setEditingRecord(record);
+  setRecordEditValues(editableFields);
+};
+
+
+  const saveRecordEdit = async (event) => {
+  event.preventDefault();
+
+  if (!editingRecord) return;
+
+  try {
+    setRecordSaving(true);
 
     const updatedFields = Object.fromEntries(
       Object.entries(recordEditValues).map(([key, value]) => {
         const originalValue = editingRecord[key];
-        if (typeof originalValue === "number" && value !== "") return [key, Number(value)];
-        if (typeof originalValue === "boolean") return [key, value === "true"];
+
+        if (typeof originalValue === "number" && value !== "") {
+          return [key, Number(value)];
+        }
+
+        if (typeof originalValue === "boolean") {
+          return [key, value === "true"];
+        }
+
         return [key, value];
       })
     );
 
-    const { category, id } = editingRecord;
+    await updateManagerRecord(
+      editingRecord.firestoreCollection,
+      editingRecord.id,
+      updatedFields
+    );
+
     setManagedRecords((current) => ({
       ...current,
-      [category]: (current[category] || []).map((item) =>
-        String(item.id) === String(id)
-          ? { ...item, ...updatedFields, updatedAt: new Date().toLocaleString() }
-          : item
+      [editingRecord.category]: current[editingRecord.category].map(
+        (item) =>
+          item.id === editingRecord.id
+            ? { ...item, ...updatedFields }
+            : item
       ),
     }));
-    onUpdateRecord?.(category, id, updatedFields);
+
     setEditingRecord(null);
     setRecordEditValues({});
-    showNotice("Record updated successfully in the Manager workspace.");
-  };
 
-  const confirmDeleteRecord = () => {
-    if (!recordToDelete) return;
-    const { category, id } = recordToDelete;
+    showNotice("Record successfully updated in Firebase.");
+  } catch (error) {
+    console.error("Record update failed:", error);
+    showNotice(error.message || "Unable to update record.");
+  } finally {
+    setRecordSaving(false);
+  }
+};
+
+const confirmDeleteRecord = async () => {
+  if (!recordToDelete) return;
+
+  try {
+    setRecordSaving(true);
+
+    await deleteManagerRecord(
+      recordToDelete.firestoreCollection,
+      recordToDelete.id
+    );
+
     setManagedRecords((current) => ({
       ...current,
-      [category]: (current[category] || []).filter((item) => String(item.id) !== String(id)),
+      [recordToDelete.category]: (
+        current[recordToDelete.category] || []
+      ).filter(
+        (item) => item.id !== recordToDelete.id
+      ),
     }));
-    onDeleteRecord?.(category, id);
+
     setRecordToDelete(null);
-    showNotice("Record deleted from the Manager workspace.");
-  };
+
+    showNotice("Record successfully deleted from Firestore.");
+  } catch (error) {
+    console.error("Record deletion failed:", error);
+    showNotice(error.message || "Unable to delete record.");
+  } finally {
+    setRecordSaving(false);
+  }
+};
 
   const getRecordCategoryLabel = (category) =>
     RECORD_CATEGORIES.find((item) => item.key === category)?.label || category.replace(" Data Entry", " Records");
@@ -1021,73 +1179,183 @@ const renderFacilities = () => (
 );
 
 
-  const renderRecords = () => (
-    <>
-      <PageHeading
-        eyebrow="DATA OVERSIGHT"
-        title="All Records"
-        description="View, edit and delete submitted records across all five EnergyLens data categories."
-      />
-      <div className="manager-record-category-grid">
-        <button type="button" className={`manager-record-category-card ${recordCategory === "All" ? "selected" : ""}`} onClick={() => setRecordCategory("All")}>
-          <span>All Categories</span><strong>{allRecords.length}</strong>
-        </button>
-        {RECORD_CATEGORIES.map((category) => {
-          const count = (managedRecords[category.key] || []).length;
-          return (
-            <button
-              type="button"
-              key={category.key}
-              className={`manager-record-category-card ${recordCategory === category.key ? "selected" : ""}`}
-              onClick={() => setRecordCategory(category.key)}
-            >
-              <span>{category.label}</span><strong>{count}</strong>
-            </button>
-          );
-        })}
+
+const renderRecords = () => (
+  <>
+    <PageHeading
+      eyebrow="DATA OVERSIGHT"
+      title="All Records"
+      description="View, edit and delete submitted records across all five EnergyLens data categories."
+    />
+
+    <div className="manager-record-category-grid">
+      <button
+        type="button"
+        className={`manager-record-category-card ${recordCategory === "All" ? "selected" : ""}`}
+        onClick={() => setRecordCategory("All")}
+      >
+        <span>All Categories</span>
+        <strong>{allRecords.length}</strong>
+      </button>
+
+      {RECORD_CATEGORIES.map((category) => {
+        const count = (managedRecords[category.key] || []).length;
+
+        return (
+          <button
+            type="button"
+            key={category.key}
+            className={`manager-record-category-card ${recordCategory === category.key ? "selected" : ""}`}
+            onClick={() => setRecordCategory(category.key)}
+          >
+            <span>{category.label}</span>
+            <strong>{count}</strong>
+          </button>
+        );
+      })}
+    </div>
+
+    <section className="manager-card">
+      <div className="manager-table-toolbar">
+        <div>
+          <h2>
+            {recordCategory === "All"
+              ? "Submitted Data"
+              : getRecordCategoryLabel(recordCategory)}
+          </h2>
+          <p>
+            {filteredRecords.length} of {allRecords.length} records shown
+          </p>
+        </div>
+
+        <label className="manager-search">
+          <Search size={17} />
+          <input
+            value={searchTerm}
+            onChange={(event) => setSearchTerm(event.target.value)}
+            placeholder="Search facility, reference or details..."
+          />
+        </label>
       </div>
 
-      <section className="manager-card">
-        <div className="manager-table-toolbar">
-          <div>
-            <h2>{recordCategory === "All" ? "Submitted Data" : getRecordCategoryLabel(recordCategory)}</h2>
-            <p>{filteredRecords.length} of {allRecords.length} records shown</p>
-          </div>
-          <label className="manager-search"><Search size={17} /><input value={searchTerm} onChange={(event) => setSearchTerm(event.target.value)} placeholder="Search facility, reference or details..." /></label>
+      {recordsLoading ? (
+        <p className="manager-footnote">
+          Loading records from Firebase...
+        </p>
+      ) : recordsError ? (
+        <div className="manager-error-message" role="alert">
+          {recordsError}
         </div>
-        {filteredRecords.length ? (
+      ) : filteredRecords.length > 0 ? (
+        <>
           <div className="manager-table-wrap">
             <table className="manager-table manager-records-table">
-              <thead><tr><th>Category</th><th>Facility / Equipment</th><th>Reference / Date</th><th>Submitted</th><th>Record ID</th><th>Actions</th></tr></thead>
-              <tbody>{filteredRecords.map((record, index) => (
-                <tr key={`${record.category}-${record.id ?? index}`}>
-                  <td><span className="manager-category-tag">{getRecordCategoryLabel(record.category)}</span></td>
-                  <td><strong>{record.facility || record.facility_name || record.equipment_name || record.building_name || "—"}</strong></td>
-                  <td>{record.record_date || record.billing_start || record.invoice_reference || record.equipment_id || record.meter_number || "—"}</td>
-                  <td>{record.savedAt || "—"}</td>
-                  <td>{record.id ?? "—"}</td>
-                  <td>
-                    <div className="manager-record-actions">
-                      <button type="button" className="manager-edit-button" onClick={() => openRecordEditor(record)}><Pencil size={14} /> Edit</button>
-                      <button type="button" className="manager-delete-button" onClick={() => setRecordToDelete(record)}><Trash2 size={14} /> Delete</button>
-                    </div>
-                  </td>
+              <thead>
+                <tr>
+                  <th>Category</th>
+                  <th>Facility / Equipment</th>
+                  <th>Reference / Date</th>
+                  <th>Submitted</th>
+                  <th>Record ID</th>
+                  <th>Actions</th>
                 </tr>
-              ))}</tbody>
+              </thead>
+
+              <tbody>
+                {filteredRecords.map((record, index) => (
+                  <tr key={`${record.category}-${record.id ?? index}`}>
+                    <td>
+                      <span className="manager-category-tag">
+                        {getRecordCategoryLabel(record.category)}
+                      </span>
+                    </td>
+
+                    <td>
+                      <strong>
+                        {formatRecordValue(
+                          record.facility ||
+                          record.facility_name ||
+                          record.equipment_name ||
+                          record.building_name
+                        )}
+                      </strong>
+                    </td>
+
+                    <td>
+                      {formatRecordValue(
+                        record.record_date ||
+                        record.billing_start ||
+                        record.invoice_reference ||
+                        record.equipment_id ||
+                        record.meter_number
+                      )}
+                    </td>
+
+                    <td>
+                      {formatRecordValue(
+                        record.savedAt ||
+                        record.createdAt ||
+                        record.created_at
+                      )}
+                    </td>
+
+                    <td>{record.id ?? "—"}</td>
+
+                    <td>
+                      <div className="manager-record-actions">
+                        <button
+                          type="button"
+                          className="manager-edit-button"
+                          onClick={() => openRecordEditor(record)}
+                        >
+                          <Pencil size={14} /> Edit
+                        </button>
+
+                        <button
+                          type="button"
+                          className="manager-delete-button"
+                          onClick={() => setRecordToDelete(record)}
+                        >
+                          <Trash2 size={14} /> Delete
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
             </table>
           </div>
-        ) : (
-          <EmptyState
-            icon={Database}
-            title={allRecords.length ? "No matching records" : "No records available yet"}
-            description={allRecords.length ? "Change the category filter or search term and try again." : "Records saved from the Staff workspace will appear here. Save a sample entry to test this page."}
-          />
-        )}
-      </section>
-      <p className="manager-footnote">Manager-only controls in this frontend preview. Changes are held in the current session until the Firebase database is connected.</p>
-    </>
-  );
 
+          <div className="manager-pagination">
+            <span>
+              Showing {filteredRecords.length} of {allRecords.length} records
+            </span>
+          </div>
+        </>
+      ) : (
+        <EmptyState
+          icon={Database}
+          title={
+            allRecords.length
+              ? "No matching records"
+              : "No records available yet"
+          }
+          description={
+            allRecords.length
+              ? "Change the category filter or search term and try again."
+              : "Records saved from the Staff workspace will appear here."
+          }
+        />
+      )}
+    </section>
+
+    <p className="manager-footnote">
+      Manager controls allow records to be edited and deleted directly in Firestore.
+    </p>
+  </>
+);
+
+  
   const renderOCR = () => (
     <>
       <PageHeading eyebrow="DOCUMENT WORKFLOW" title="OCR Management" description="Monitor document uploads and extracted information submitted for review." />

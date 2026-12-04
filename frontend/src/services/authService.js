@@ -22,8 +22,6 @@ export async function loginUser(email, password) {
     );
 
     if (!profile || profile.active !== true) {
-      await signOut(auth);
-
       throw new Error(
         "Your account is inactive or has no EnergyLens profile. Contact your Manager."
       );
@@ -33,6 +31,7 @@ export async function loginUser(email, password) {
       authUser: credential.user,
       profile,
     };
+
   } catch (error) {
     if (auth.currentUser?.uid === credential.user.uid) {
       await signOut(auth);

@@ -1,33 +1,25 @@
-
 export const COLLECTIONS = Object.freeze({
   USERS: "users",
+
   FACILITIES: "facilities",
-
-  ENERGY_RECORDS: "energyRecords",
-  COST_RECORDS: "costRecords",
-
   EQUIPMENT: "equipment",
-  EQUIPMENT_ENERGY_MEASUREMENTS:
-    "equipmentEnergyMeasurements",
 
-  OPERATIONAL_RECORDS: "operationalRecords",
-  ENVIRONMENTAL_RECORDS: "environmentalRecords",
-  TARIFFS: "tariffs",
+  ENERGY_DATA: "energy_data",
+  EQUIPMENT_ENERGY_DATA: "equipment_energy_data",
+  COST_DATA: "cost_data",
+  TARIFF_DATA: "tariff_data",
+  ENVIRONMENTAL_DATA: "environmental_data",
+  OPERATIONAL_DATA: "operational_data",
 
-  ENERGY_PREDICTIONS: "energyPredictions",
-  ENERGY_ANOMALIES: "energyAnomalies",
-  FEATURE_IMPORTANCE: "featureImportance",
-  SCENARIO_ANALYSES: "scenarioAnalyses",
-  VISUALIZATION_CONFIGS: "visualizationConfigs",
-  PROCESSING_LOGS: "processingLogs",
-  EQUIPMENT_ANALYSIS: "equipmentAnalysis",
-  CORRELATION_RESULTS: "correlationResults",
-  CONSUMPTION_STATISTICS: "consumptionStatistics",
-    // EnergyLens synthetic testing dataset
-  ENERGYLENS_ENERGY_DATA: "energy_data",
-  ENERGYLENS_EQUIPMENT_ENERGY_DATA: "equipment_energy_data",
-  ENERGYLENS_ENVIRONMENTAL_DATA: "environmental_data",
-  ENERGYLENS_ENERGY_DATA: "energy_data",
+  ENERGY_PREDICTION: "energy_prediction",
+  ENERGY_ANOMALY: "energy_anomaly",
+  FEATURES_IMPORTANCE: "features_importance",
+  SCENARIO_ANALYSIS: "scenario_analysis",
+  VISUALIZATION_CONFIG: "visualization_config",
+  DATA_PROCESSING_LOG: "data_processing_log",
+  EQUIPMENT_ANALYSIS: "equipment_analysis",
+  CORRELATION_RESULT: "correlation_result",
+  CONSUMPTION_STATISTICS: "consumption_statistics",
 
   OCR_DOCUMENTS: "ocrDocuments",
   AUDIT_LOGS: "auditLogs",

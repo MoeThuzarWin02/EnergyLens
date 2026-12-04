@@ -439,3 +439,37 @@
   color: #718096;
   font-size: 12px;
 }
+
+.manager-pagination {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+  padding: 18px 4px;
+  color: #64748b;
+  font-size: 13px;
+}
+
+.manager-pagination > div {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.manager-pagination button {
+  padding: 9px 16px;
+  border: 1px solid #dbe4f0;
+  border-radius: 8px;
+  background: white;
+  color: #173d73;
+  cursor: pointer;
+}
+
+.manager-pagination button:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.manager-pagination span {
+  font-weight: 500;
+}

@@ -14,10 +14,27 @@ import { COLLECTIONS } from "../constants/collections";
 
 const energyLensRef = collection(
   db,
-  COLLECTIONS.ENERGYLENS_ENERGY_DATA
+  COLLECTIONS.ENERGY_DATA
 );
 
-// Retrieve hourly records for one facility
+// Convert Firestore Timestamp into JavaScript Date
+function convertTimestamp(value) {
+  if (value instanceof Timestamp) {
+    return value.toDate();
+  }
+
+  if (value?.toDate instanceof Function) {
+    return value.toDate();
+  }
+
+  if (value instanceof Date) {
+    return value;
+  }
+
+  return value ? new Date(value) : null;
+}
+
+// Retrieve hourly energy records for one facility
 export async function getEnergyLensRecords(
   facilityId,
   maxRecords = 500
@@ -35,13 +52,23 @@ export async function getEnergyLensRecords(
 
   const snapshot = await getDocs(q);
 
-  return snapshot.docs.map((item) => ({
-    energy_id: item.id,
-    ...item.data(),
-    timestamp: item.data().timestamp instanceof Timestamp
-      ? item.data().timestamp.toDate()
-      : item.data().timestamp,
-  }));
+  return snapshot.docs.map((item) => {
+    const data = item.data();
+
+    return {
+      ...data,
+      energy_id: data.energy_id || item.id,
+      timestamp: convertTimestamp(data.timestamp),
+      electricity_consumption_kwh: Number(
+        data.electricity_consumption_kwh ?? 0
+      ),
+      facility_energy_kwh: Number(
+        data.facility_energy_kwh ??
+        data.electricity_consumption_kwh ??
+        0
+      ),
+    };
+  });
 }
 
 // Retrieve the latest energy reading
@@ -51,14 +78,18 @@ export async function getLatestEnergyReading(facilityId) {
   return records.length ? records[0] : null;
 }
 
-// Calculate consumption statistics
+// Calculate energy consumption statistics
 export async function getEnergyLensStatistics(facilityId) {
   const records = await getEnergyLensRecords(
     facilityId,
     10000
   );
 
-  if (!records.length) {
+  const values = records
+    .map((record) => Number(record.facility_energy_kwh))
+    .filter((value) => Number.isFinite(value));
+
+  if (!values.length) {
     return {
       totalConsumption: 0,
       averageConsumption: 0,
@@ -67,10 +98,6 @@ export async function getEnergyLensStatistics(facilityId) {
       recordCount: 0,
     };
   }
-
-  const values = records.map(
-    (record) => Number(record.facility_energy_kwh)
-  );
 
   const total = values.reduce(
     (sum, value) => sum + value,

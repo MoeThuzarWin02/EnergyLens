@@ -4,12 +4,11 @@ import {
   doc,
   getDoc,
   getDocs,
-  addDoc,
+  setDoc,
   updateDoc,
   deleteDoc,
   query,
   where,
-  orderBy,
   serverTimestamp,
   Timestamp,
 } from "firebase/firestore";
@@ -17,7 +16,10 @@ import {
 import { db } from "../firebase/firestore";
 import { COLLECTIONS } from "../constants/collections";
 
-const energyRef = collection(db, COLLECTIONS.ENERGY_RECORDS);
+const energyRef = collection(
+  db,
+  COLLECTIONS.ENERGY_DATA
+);
 
 const canCreate = (role) =>
   ["manager", "staff"].includes(role);
@@ -45,23 +47,46 @@ function validateEnergyData(data) {
     const value = Number(data[field]);
 
     if (!Number.isFinite(value) || value < 0) {
-      throw new Error(`${field} must be a valid non-negative number.`);
+      throw new Error(
+        `${field} must be a valid non-negative number.`
+      );
     }
   }
 
-  if (data.historical_consumption === undefined ||
-      data.historical_consumption === null) {
+  if (
+    data.historical_consumption === undefined ||
+    data.historical_consumption === null
+  ) {
     throw new Error("Historical consumption is required.");
   }
 }
 
-// Convert date input to Firestore Timestamp
+// Validate facility FK
+async function validateFacilityReference(facilityId) {
+  const facilityRef = doc(
+    db,
+    COLLECTIONS.FACILITIES,
+    facilityId
+  );
+
+  const snapshot = await getDoc(facilityRef);
+
+  if (!snapshot.exists()) {
+    throw new Error(
+      `Facility ${facilityId} does not exist.`
+    );
+  }
+}
+
+// Convert date to Firestore Timestamp
 function convertRecordDate(value) {
   if (value instanceof Timestamp) {
     return value;
   }
 
-  const date = value instanceof Date ? value : new Date(value);
+  const date = value instanceof Date
+    ? value
+    : new Date(value);
 
   if (Number.isNaN(date.getTime())) {
     throw new Error("Invalid record date.");
@@ -70,7 +95,7 @@ function convertRecordDate(value) {
   return Timestamp.fromDate(date);
 }
 
-// Prepare fields using the ERD naming convention
+// Prepare energy data according to ERD
 function prepareEnergyData(data) {
   validateEnergyData(data);
 
@@ -80,8 +105,25 @@ function prepareEnergyData(data) {
     electricity_consumption_kwh:
       Number(data.electricity_consumption_kwh),
     peak_demand_kw: Number(data.peak_demand_kw),
-    energy_use_intensity: Number(data.energy_use_intensity),
-    historical_consumption: data.historical_consumption,
+    energy_use_intensity:
+      Number(data.energy_use_intensity),
+    historical_consumption:
+      data.historical_consumption,
+  };
+}
+
+// Normalize records from imported dataset and CRUD records
+function normalizeEnergyRecord(item) {
+  const data = item.data();
+
+  return {
+    ...data,
+    energy_id: data.energy_id || item.id,
+    record_date: data.record_date
+      ? convertRecordDate(data.record_date)
+      : data.timestamp
+        ? convertRecordDate(data.timestamp)
+        : null,
   };
 }
 
@@ -93,16 +135,23 @@ export async function getEnergyRecords(facilityId) {
 
   const q = query(
     energyRef,
-    where("facility_id", "==", facilityId),
-    orderBy("record_date", "desc")
+    where("facility_id", "==", facilityId)
   );
 
   const snapshot = await getDocs(q);
 
-  return snapshot.docs.map((item) => ({
-    energy_id: item.id,
-    ...item.data(),
-  }));
+  const records = snapshot.docs.map(
+    normalizeEnergyRecord
+  );
+
+  records.sort((a, b) => {
+    const dateA = a.record_date?.getTime() || 0;
+    const dateB = b.record_date?.getTime() || 0;
+
+    return dateB - dateA;
+  });
+
+  return records;
 }
 
 // Get one energy record
@@ -113,7 +162,7 @@ export async function getEnergyRecordById(energyId) {
 
   const recordRef = doc(
     db,
-    COLLECTIONS.ENERGY_RECORDS,
+    COLLECTIONS.ENERGY_DATA,
     energyId
   );
 
@@ -123,53 +172,66 @@ export async function getEnergyRecordById(energyId) {
     return null;
   }
 
-  return {
-    energy_id: snapshot.id,
-    ...snapshot.data(),
-  };
+  return normalizeEnergyRecord(snapshot);
 }
 
 // Create an energy record
-// Manager, Analyst and Staff can submit new records
 export async function createEnergyRecord(data, currentUser) {
   if (!canCreate(currentUser?.role)) {
-    throw new Error("You do not have permission to create energy records.");
+    throw new Error(
+      "You do not have permission to create energy records."
+    );
   }
 
   const energyData = prepareEnergyData(data);
 
-  const result = await addDoc(energyRef, {
+  await validateFacilityReference(data.facility_id);
+
+  // Firestore document ID serves as energy_id PK
+  const recordRef = doc(energyRef);
+
+  await setDoc(recordRef, {
     ...energyData,
+    energy_id: recordRef.id,
     created_by: currentUser.uid,
     created_at: serverTimestamp(),
     updated_at: serverTimestamp(),
   });
 
-  return result.id;
+  return recordRef.id;
 }
 
 // Update an existing energy record
-// Only Manager and Analyst can edit records
 export async function updateEnergyRecord(
   energyId,
   data,
   currentUser
 ) {
   if (!canEdit(currentUser?.role)) {
-    throw new Error("Only Managers and Staff can edit energy records.");
+    throw new Error(
+      "Only Managers and Staff can edit energy records."
+    );
   }
 
   if (!energyId) {
     throw new Error("Energy record ID is required.");
   }
 
-  const energyData = prepareEnergyData(data);
-
   const recordRef = doc(
     db,
-    COLLECTIONS.ENERGY_RECORDS,
+    COLLECTIONS.ENERGY_DATA,
     energyId
   );
+
+  const existingRecord = await getDoc(recordRef);
+
+  if (!existingRecord.exists()) {
+    throw new Error("Energy record does not exist.");
+  }
+
+  const energyData = prepareEnergyData(data);
+
+  await validateFacilityReference(data.facility_id);
 
   await updateDoc(recordRef, {
     ...energyData,
@@ -181,17 +243,31 @@ export async function updateEnergyRecord(
 }
 
 // Permanently delete an energy record
-// Manager only
-export async function deleteEnergyRecord(energyId, currentUser) {
+export async function deleteEnergyRecord(
+  energyId,
+  currentUser
+) {
   if (currentUser?.role !== "manager") {
-    throw new Error("Only Managers can delete energy records.");
+    throw new Error(
+      "Only Managers can delete energy records."
+    );
+  }
+
+  if (!energyId) {
+    throw new Error("Energy record ID is required.");
   }
 
   const recordRef = doc(
     db,
-    COLLECTIONS.ENERGY_RECORDS,
+    COLLECTIONS.ENERGY_DATA,
     energyId
   );
+
+  const snapshot = await getDoc(recordRef);
+
+  if (!snapshot.exists()) {
+    throw new Error("Energy record does not exist.");
+  }
 
   await deleteDoc(recordRef);
 

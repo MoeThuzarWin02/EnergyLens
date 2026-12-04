@@ -17,7 +17,7 @@ import {
 import { db } from "../firebase/firestore";
 import { COLLECTIONS } from "../constants/collections";
 
-const costRef = collection(db, COLLECTIONS.COST_RECORDS);
+const costRef = collection(db, COLLECTIONS.COST_DATA);
 
 // EnergyLens permission policy
 const canCreate = (role) =>
@@ -80,7 +80,7 @@ async function validateEnergyRelationship(
 ) {
   const energyDocRef = doc(
     db,
-    COLLECTIONS.ENERGY_RECORDS,
+    COLLECTIONS.ENERGY_DATA,
     energyId
   );
 
@@ -140,7 +140,7 @@ export async function getCostRecordById(costId) {
 
   const costDocRef = doc(
     db,
-    COLLECTIONS.COST_RECORDS,
+    COLLECTIONS.COST_DATA,
     costId
   );
 
@@ -208,7 +208,7 @@ export async function updateCostRecord(
 
   const costDocRef = doc(
     db,
-    COLLECTIONS.COST_RECORDS,
+    COLLECTIONS.COST_DATA,
     costId
   );
 
@@ -239,7 +239,7 @@ export async function deleteCostRecord(
 
   const costDocRef = doc(
     db,
-    COLLECTIONS.COST_RECORDS,
+    COLLECTIONS.COST_DATA,
     costId
   );
 
