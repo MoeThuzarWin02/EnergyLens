@@ -45,3 +45,16 @@ coverage/
 .idea/
 .DS_Store
 Thumbs.db
+
+# Local AI assistant files
+.agents/
+.claude/
+
+# Local file history and backups
+.history/
+
+# Local skill configuration
+/skills-lock.json
+
+# Old root source backup (project now uses frontend/src)
+/src/
