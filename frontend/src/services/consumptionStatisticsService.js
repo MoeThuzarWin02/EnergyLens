@@ -20,7 +20,7 @@ const statisticsRef = collection(
   COLLECTIONS.CONSUMPTION_STATISTICS
 );
 
-// CHECK USER PERMISSIONS
+// Check user permissions
 function checkPermission(currentUser, permission) {
   if (!currentUser?.uid || !currentUser?.role) {
     throw new Error("Authenticated user is required.");
@@ -35,7 +35,7 @@ function checkPermission(currentUser, permission) {
   }
 }
 
-// VALIDATE STATISTICS DATA
+// Validate statistics data
 function validateStatisticsData(data) {
   if (
     typeof data.period !== "string" ||
@@ -45,8 +45,8 @@ function validateStatisticsData(data) {
   }
 
   const numericFields = [
-    "totalEnergyKwh",
-    "averageEnergyKwh",
+    "total_energy_kwh",
+    "average_energy_kwh",
     "eui",
   ];
 
@@ -61,20 +61,20 @@ function validateStatisticsData(data) {
       Number(value) < 0
     ) {
       throw new Error(
-        `${field} must be a valid non-negative decimal value.`
+        `${field} must be a valid non-negative number.`
       );
     }
   }
 
   if (
-    typeof data.facilityId !== "string" ||
-    !data.facilityId.trim()
+    typeof data.facility_id !== "string" ||
+    !data.facility_id.trim()
   ) {
     throw new Error("Facility ID is required.");
   }
 }
 
-// VERIFY FACILITY
+// Verify facility exists
 async function getFacility(facilityId) {
   const facilityDocRef = doc(
     db,
@@ -90,26 +90,72 @@ async function getFacility(facilityId) {
 
   const facility = snapshot.data();
 
-  if (!facility.name) {
+  // Match the established facilityService.js field.
+  const facilityName =
+    facility.facilityName || facility.name;
+
+  if (!facilityName) {
     throw new Error("Facility name is missing.");
   }
 
-  return facility;
+  return {
+    facilityId: snapshot.id,
+    facilityName,
+  };
 }
 
-// PREPARE STATISTICS DATA
+// Prepare statistics data using consistent snake_case fields
 async function prepareStatisticsData(data) {
   validateStatisticsData(data);
 
-  const facility = await getFacility(data.facilityId);
+  const facility = await getFacility(data.facility_id);
 
   return {
     period: data.period.trim(),
-    totalEnergyKwh: String(data.totalEnergyKwh),
-    averageEnergyKwh: String(data.averageEnergyKwh),
-    eui: String(data.eui),
-    facilityId: data.facilityId,
-    facilityName: facility.name,
+
+    total_energy_kwh: Number(data.total_energy_kwh),
+
+    average_energy_kwh: Number(data.average_energy_kwh),
+
+    eui: Number(data.eui),
+
+    facility_id: facility.facilityId,
+
+    facility_name: facility.facilityName,
+  };
+}
+
+// Normalize statistics records.
+// Supports older camelCase records while returning standard fields.
+function normalizeStatistics(item) {
+  const data = item.data();
+
+  return {
+    log_id: item.id,
+
+    period: data.period || "",
+
+    total_energy_kwh:
+      data.total_energy_kwh ??
+      data.totalEnergyKwh ??
+      0,
+
+    average_energy_kwh:
+      data.average_energy_kwh ??
+      data.averageEnergyKwh ??
+      0,
+
+    eui: data.eui ?? 0,
+
+    facility_id:
+      data.facility_id ??
+      data.facilityId ??
+      "",
+
+    facility_name:
+      data.facility_name ??
+      data.facilityName ??
+      "",
   };
 }
 
@@ -119,18 +165,34 @@ export async function getConsumptionStatistics(facilityId) {
     throw new Error("Facility ID is required.");
   }
 
-  const q = query(
-    statisticsRef,
-    where("facilityId", "==", facilityId)
+  // Read both field formats for backward compatibility.
+  const [newSnapshot, oldSnapshot] = await Promise.all([
+    getDocs(
+      query(
+        statisticsRef,
+        where("facility_id", "==", facilityId)
+      )
+    ),
+
+    getDocs(
+      query(
+        statisticsRef,
+        where("facilityId", "==", facilityId)
+      )
+    ),
+  ]);
+
+  // Avoid duplicate documents.
+  const documents = new Map();
+
+  [...newSnapshot.docs, ...oldSnapshot.docs].forEach(
+    (item) => {
+      documents.set(item.id, item);
+    }
   );
 
-  const snapshot = await getDocs(q);
-
-  return snapshot.docs
-    .map((item) => ({
-      log_id: item.id,
-      ...item.data(),
-    }))
+  return Array.from(documents.values())
+    .map(normalizeStatistics)
     .sort((a, b) =>
       b.period.localeCompare(a.period)
     );
@@ -154,14 +216,10 @@ export async function getConsumptionStatisticsById(logId) {
     return null;
   }
 
-  return {
-    log_id: snapshot.id,
-    ...snapshot.data(),
-  };
+  return normalizeStatistics(snapshot);
 }
 
 // CREATE STATISTICS
-// Manager and Staff
 export async function createConsumptionStatistics(
   data,
   currentUser
@@ -182,7 +240,6 @@ export async function createConsumptionStatistics(
 }
 
 // UPDATE STATISTICS
-// Manager and Staff
 export async function updateConsumptionStatistics(
   logId,
   data,
@@ -218,7 +275,6 @@ export async function updateConsumptionStatistics(
 }
 
 // DELETE STATISTICS
-// Manager only
 export async function deleteConsumptionStatistics(
   logId,
   currentUser

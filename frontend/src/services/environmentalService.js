@@ -19,7 +19,7 @@ import { COLLECTIONS } from "../constants/collections";
 
 const environmentalRef = collection(
   db,
-  COLLECTIONS.ENVIRONMENTAL_RECORDS
+  COLLECTIONS.ENVIRONMENTAL_DATA
 );
 
 // EnergyLens permission policy
@@ -150,7 +150,7 @@ export async function getEnvironmentalRecordById(
 
   const recordDocRef = doc(
     db,
-    COLLECTIONS.ENVIRONMENTAL_RECORDS,
+    COLLECTIONS.ENVIRONMENTAL_DATA,
     environmentalId
   );
 
@@ -217,7 +217,7 @@ export async function updateEnvironmentalRecord(
 
   const recordDocRef = doc(
     db,
-    COLLECTIONS.ENVIRONMENTAL_RECORDS,
+    COLLECTIONS.ENVIRONMENTAL_DATA,
     environmentalId
   );
 
@@ -248,7 +248,7 @@ export async function deleteEnvironmentalRecord(
 
   const recordDocRef = doc(
     db,
-    COLLECTIONS.ENVIRONMENTAL_RECORDS,
+    COLLECTIONS.ENVIRONMENTAL_DATA,
     environmentalId
   );
 

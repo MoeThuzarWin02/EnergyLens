@@ -145,11 +145,11 @@ export async function getEnergyRecords(facilityId) {
   );
 
   records.sort((a, b) => {
-    const dateA = a.record_date?.getTime() || 0;
-    const dateB = b.record_date?.getTime() || 0;
+  const dateA = a.record_date?.toMillis?.() || 0;
+  const dateB = b.record_date?.toMillis?.() || 0;
 
-    return dateB - dateA;
-  });
+  return dateB - dateA;
+});
 
   return records;
 }

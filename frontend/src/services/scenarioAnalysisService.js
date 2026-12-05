@@ -20,7 +20,7 @@ import { ROLE_PERMISSIONS } from "../constants/roles";
 
 const scenarioRef = collection(
   db,
-  COLLECTIONS.SCENARIO_ANALYSES
+  COLLECTIONS.SCENARIO_ANALYSIS
 );
 
 // Centralized permission checking
@@ -175,7 +175,7 @@ export async function getScenarioById(scenarioId) {
 
   const scenarioDocRef = doc(
     db,
-    COLLECTIONS.SCENARIO_ANALYSES,
+    COLLECTIONS.SCENARIO_ANALYSIS,
     scenarioId
   );
 
@@ -232,7 +232,7 @@ export async function updateScenario(
 
   const scenarioDocRef = doc(
     db,
-    COLLECTIONS.SCENARIO_ANALYSES,
+    COLLECTIONS.SCENARIO_ANALYSIS,
     scenarioId
   );
 
@@ -265,7 +265,7 @@ export async function deleteScenario(
 
   const scenarioDocRef = doc(
     db,
-    COLLECTIONS.SCENARIO_ANALYSES,
+    COLLECTIONS.SCENARIO_ANALYSIS,
     scenarioId
   );
 

@@ -1,5 +1,6 @@
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { getPCAResults } from "./services/pcaService";
 import ProfilePage from "./components/ProfilePage";
 import {
   Activity,
@@ -41,36 +42,19 @@ import {
 } from "recharts";
 
 import "./AnalystDashboard.css";
+import { getAllFacilities } from "./services/facilityService";
+import { getEnergyRecords } from "./services/energyService";
+import { getCostRecords } from "./services/costService";
+import {
+  getConsumptionStatistics,
+} from "./services/consumptionStatisticsService";
+import { getAllPredictions } from "./services/predictionService";
+import { getPredictions } from "./services/predictionService";
 
 // -------------------------------------
-// SAMPLE PREVIEW DATA
 // Replace with Firebase/backend results
 // -------------------------------------
 
-const MONTHLY_DATA = [
-  { month: "Jan", energy: 4200, predicted: 4350 },
-  { month: "Feb", energy: 3900, predicted: 4100 },
-  { month: "Mar", energy: 4500, predicted: 4450 },
-  { month: "Apr", energy: 4100, predicted: 4200 },
-  { month: "May", energy: 4800, predicted: 4700 },
-  { month: "Jun", energy: 4400, predicted: 4550 },
-  { month: "Jul", energy: 4600, predicted: 4750 },
-  { month: "Aug", energy: 4300, predicted: 4450 },
-];
-
-const PCA_DATA = [
-  { component: "PC1", variance: 42 },
-  { component: "PC2", variance: 27 },
-  { component: "PC3", variance: 16 },
-  { component: "PC4", variance: 9 },
-  { component: "PC5", variance: 6 },
-];
-
-const FACILITY_RANKINGS = [
-  { rank: 1, name: "Main Administration Building", code: "FAC-001", score: 0.923, status: "High" },
-  { rank: 2, name: "Engineering Block", code: "FAC-002", score: 0.847, status: "High" },
-  { rank: 3, name: "Research Laboratory", code: "FAC-003", score: 0.731, status: "Medium" },
-];
 
 const INITIAL_OCR_ITEMS = [
   {
@@ -111,6 +95,68 @@ const NAV_ITEMS = [
 // -------------------------------------
 // REUSABLE COMPONENTS
 // -------------------------------------
+
+function getDateValue(value) {
+  if (!value) return null;
+
+  if (value instanceof Date) {
+    return Number.isNaN(value.getTime()) ? null : value;
+  }
+
+  if (typeof value.toDate === "function") {
+    return value.toDate();
+  }
+
+  const date = new Date(value);
+
+  return Number.isNaN(date.getTime()) ? null : date;
+}
+
+function formatDashboardNumber(value, digits = 2) {
+  return Number(value || 0).toLocaleString("en-MY", {
+    maximumFractionDigits: digits,
+  });
+}
+
+function buildMonthlyEnergyData(records) {
+  const monthlyTotals = {};
+
+  records.forEach((record) => {
+    const date = getDateValue(
+      record.record_date || record.timestamp
+    );
+
+    if (!date) return;
+
+    const monthKey = `${date.getFullYear()}-${String(
+      date.getMonth() + 1
+    ).padStart(2, "0")}`;
+
+    monthlyTotals[monthKey] =
+      (monthlyTotals[monthKey] || 0) +
+      Number(record.electricity_consumption_kwh || 0);
+  });
+
+  return Object.entries(monthlyTotals)
+    .sort(([a], [b]) => a.localeCompare(b))
+    .slice(-8)
+    .map(([key, energy]) => {
+      const [year, month] = key.split("-");
+
+      const date = new Date(
+        Number(year),
+        Number(month) - 1
+      );
+
+      return {
+        month: date.toLocaleDateString("en-MY", {
+          month: "short",
+          year: "2-digit",
+        }),
+        energy,
+      };
+    });
+}
 
 function AnalystStatCard({ icon: Icon, label, value, description }) {
   return (
@@ -176,6 +222,225 @@ export default function AnalystDashboard({ user, onLogout, onSavePhoto }) {
   const [searchTerm, setSearchTerm] = useState("");
   const [notice, setNotice] = useState("");
 
+  const [predictions, setPredictions] = useState([]);
+  const [predictionsLoading, setPredictionsLoading] = useState(true);
+  const [predictionsError, setPredictionsError] = useState("");
+
+  const [pcaData, setPcaData] = useState(null);
+  const [pcaLoading, setPcaLoading] = useState(true);
+  const [pcaError, setPcaError] = useState("");
+
+  const [overviewData, setOverviewData] = useState({
+    facilities: [],
+    energyRecords: [],
+    costRecords: [],
+    statistics: [],
+  });
+  const [overviewLoading, setOverviewLoading] = useState(true);
+  const [overviewError, setOverviewError] = useState("");
+
+  useEffect(() => {
+    let isMounted = true;
+
+    async function loadOverviewData() {
+      try {
+        setOverviewLoading(true);
+        setOverviewError("");
+
+        // Analysts can view every active facility.
+        const facilities = await getAllFacilities();
+
+        // Load records for all active facilities concurrently.
+        const results = await Promise.all(
+          facilities.map(async (facility) => {
+            const [energy, costs, statistics] = await Promise.all([
+              getEnergyRecords(facility.facilityId),
+              getCostRecords(facility.facilityId),
+              getConsumptionStatistics(facility.facilityId),
+            ]);
+
+            return { energy, costs, statistics };
+          })
+        );
+
+        if (!isMounted) return;
+
+        setOverviewData({
+          facilities,
+          energyRecords: results.flatMap((result) => result.energy),
+          costRecords: results.flatMap((result) => result.costs),
+          statistics: results.flatMap((result) => result.statistics),
+        });
+      } catch (error) {
+        console.error("Analyst Overview loading error:", error);
+
+        if (isMounted) {
+          setOverviewError(
+            error?.message || "Unable to load dashboard data."
+          );
+        }
+      } finally {
+        if (isMounted) setOverviewLoading(false);
+      }
+    }
+
+    loadOverviewData();
+
+    return () => {
+      isMounted = false;
+    };
+  }, [user?.uid]);
+
+  // LOAD PREDICTIONS FROM FIRESTORE
+useEffect(() => {
+  let isMounted = true;
+
+  async function loadPredictions() {
+    try {
+      setPredictionsLoading(true);
+      setPredictionsError("");
+
+      // Get all active facilities
+      const facilities = await getAllFacilities();
+
+      // Retrieve predictions for every active facility
+      const results = await Promise.all(
+        facilities.map((facility) =>
+          getPredictions(facility.facilityId)
+        )
+      );
+
+      if (!isMounted) return;
+
+      // Combine predictions from all facilities
+      const allPredictions = results.flat();
+
+      // Sort by prediction date (newest first)
+      allPredictions.sort((a, b) => {
+        const dateA = a.prediction_date?.toMillis
+          ? a.prediction_date.toMillis()
+          : new Date(a.prediction_date).getTime();
+
+        const dateB = b.prediction_date?.toMillis
+          ? b.prediction_date.toMillis()
+          : new Date(b.prediction_date).getTime();
+
+        return dateB - dateA;
+      });
+
+      setPredictions(allPredictions);
+
+    } catch (error) {
+      console.error(
+        "Prediction loading error:",
+        error
+      );
+
+      if (isMounted) {
+        setPredictionsError(
+          error.message ||
+          "Unable to load prediction records from Firestore."
+        );
+      }
+
+    } finally {
+      if (isMounted) {
+        setPredictionsLoading(false);
+      }
+    }
+  }
+
+  loadPredictions();
+
+  return () => {
+    isMounted = false;
+  };
+}, [user?.uid]);
+
+useEffect(() => {
+  let isMounted = true;
+
+  async function loadPCAData() {
+    if (!user?.uid) {
+      setPcaLoading(false);
+      return;
+    }
+
+    try {
+      setPcaLoading(true);
+      setPcaError("");
+
+      console.log("PCA: Starting Firestore data retrieval...");
+
+      const result = await getPCAResults();
+
+      console.log("PCA: Retrieved results:", result);
+
+      if (isMounted) {
+        setPcaData(result);
+      }
+    } catch (error) {
+      console.error("PCA loading error:", error);
+
+      if (isMounted) {
+        setPcaError(
+          error?.message || "Unable to calculate PCA results."
+        );
+      }
+    } finally {
+      if (isMounted) {
+        setPcaLoading(false);
+      }
+    }
+  }
+
+  loadPCAData();
+
+  return () => {
+    isMounted = false;
+  };
+}, [user?.uid]);
+
+
+  const totalEnergy = useMemo(
+    () =>
+      overviewData.energyRecords.reduce(
+        (total, record) =>
+          total + Number(record.electricity_consumption_kwh || 0),
+        0
+      ),
+    [overviewData.energyRecords]
+  );
+
+  const totalCost = useMemo(
+    () =>
+      overviewData.costRecords.reduce(
+        (total, record) => total + Number(record.electricity_cost || 0),
+        0
+      ),
+    [overviewData.costRecords]
+  );
+
+  const averageEUI = useMemo(() => {
+    const validStatistics = overviewData.statistics.filter((record) =>
+      Number.isFinite(Number(record.eui))
+    );
+
+    if (!validStatistics.length) return 0;
+
+    return (
+      validStatistics.reduce(
+        (total, record) => total + Number(record.eui),
+        0
+      ) / validStatistics.length
+    );
+  }, [overviewData.statistics]);
+
+  const monthlyEnergyData = useMemo(
+    () => buildMonthlyEnergyData(overviewData.energyRecords),
+    [overviewData.energyRecords]
+  );
+
   const displayName =
     user?.displayName ||
     user?.name ||
@@ -237,86 +502,115 @@ export default function AnalystDashboard({ user, onLogout, onSavePhoto }) {
         description="Monitor analytical performance and review facility energy insights."
         action={
           <span className="analyst-preview-badge">
-            Preview Mode
+            Live Firebase Data
           </span>
         }
       />
 
-      <div className="analyst-stats-grid">
-        <AnalystStatCard
-          icon={Building2}
-          value="03"
-          label="Facilities"
-          description="Sample facilities"
-        />
+      {overviewLoading ? (
+        <div className="analyst-info-banner">
+          <Activity size={20} />
+          <span>Loading dashboard data from Firebase...</span>
+        </div>
+      ) : overviewError ? (
+        <div className="analyst-info-banner" role="alert">
+          <Activity size={20} />
+          <span>{overviewError}</span>
+        </div>
+      ) : (
+        <div className="analyst-stats-grid">
+          <AnalystStatCard
+            icon={Building2}
+            value={formatDashboardNumber(overviewData.facilities.length, 0)}
+            label="Active Facilities"
+            description="All active facilities"
+          />
 
-        <AnalystStatCard
-          icon={Activity}
-          value="12"
-          label="Analysis Runs"
-          description="Illustrative activity"
-        />
+          <AnalystStatCard
+            icon={Gauge}
+            value={formatDashboardNumber(averageEUI, 3)}
+            label="Average EUI"
+            description="Average of available statistics"
+          />
 
-        <AnalystStatCard
-          icon={Gauge}
-          value="03"
-          label="EPI Results"
-          description="Sample results"
-        />
+          <AnalystStatCard
+            icon={Zap}
+            value={`${formatDashboardNumber(totalEnergy)} kWh`}
+            label="Total Consumption"
+            description="Combined electricity consumption"
+          />
 
-        <AnalystStatCard
-          icon={FileSearch}
-          value={String(pendingOCR).padStart(2, "0")}
-          label="Pending OCR"
-          description="Documents awaiting review"
-        />
-      </div>
+          <AnalystStatCard
+            icon={TrendingUp}
+            value={`RM ${formatDashboardNumber(totalCost)}`}
+            label="Total Electricity Cost"
+            description="Combined cost records"
+          />
+        </div>
+      )}
 
       <div className="analyst-content-grid">
         <AnalystPanel
           title="Energy Consumption Trend"
-          subtitle="Illustrative monthly energy consumption (kWh)"
+          subtitle="Monthly electricity consumption from Firebase (kWh)"
         >
-          <div className="analyst-chart">
-            <ResponsiveContainer width="100%" height="100%">
-              <AreaChart data={MONTHLY_DATA}>
-                <defs>
-                  <linearGradient
-                    id="energyGradient"
-                    x1="0"
-                    y1="0"
-                    x2="0"
-                    y2="1"
-                  >
-                    <stop
-                      offset="0%"
-                      stopColor="#3182ce"
-                      stopOpacity={0.25}
-                    />
-                    <stop
-                      offset="95%"
-                      stopColor="#3182ce"
-                      stopOpacity={0}
-                    />
-                  </linearGradient>
-                </defs>
+          {overviewLoading ? (
+            <div className="analyst-empty">
+              Loading energy consumption...
+            </div>
+          ) : overviewError ? (
+  <div className="analyst-empty" role="alert">
+    {overviewError.message || String(overviewError)}
+  </div>
+          ) : monthlyEnergyData.length === 0 ? (
+            <div className="analyst-empty">
+              No energy consumption records are available yet.
+            </div>
+          ) : (
+            <div className="analyst-chart">
+              <ResponsiveContainer width="100%" height="100%">
+                <AreaChart data={monthlyEnergyData}>
+                  <defs>
+                    <linearGradient
+                      id="energyGradient"
+                      x1="0"
+                      y1="0"
+                      x2="0"
+                      y2="1"
+                    >
+                      <stop
+                        offset="0%"
+                        stopColor="#3182ce"
+                        stopOpacity={0.25}
+                      />
+                      <stop
+                        offset="95%"
+                        stopColor="#3182ce"
+                        stopOpacity={0}
+                      />
+                    </linearGradient>
+                  </defs>
 
-                <CartesianGrid strokeDasharray="3 3" vertical={false} />
-
-                <XAxis dataKey="month" />
-                <YAxis />
-                <Tooltip />
-
-                <Area
-                  type="monotone"
-                  dataKey="energy"
-                  stroke="#3182ce"
-                  fill="url(#energyGradient)"
-                  strokeWidth={2}
-                />
-              </AreaChart>
-            </ResponsiveContainer>
-          </div>
+                  <CartesianGrid strokeDasharray="3 3" vertical={false} />
+                  <XAxis dataKey="month" />
+                  <YAxis />
+                  <Tooltip
+                    formatter={(value) =>
+                      `${formatDashboardNumber(value)} kWh`
+                    }
+                  />
+                  <Area
+                    type="monotone"
+                    dataKey="energy"
+                    name="Energy Consumption"
+                    stroke="#3182ce"
+                    fill="url(#energyGradient)"
+                    strokeWidth={2}
+                  />
+                </AreaChart>
+              </ResponsiveContainer>
+            </div>
+          )}
         </AnalystPanel>
 
         <AnalystPanel
@@ -348,43 +642,7 @@ export default function AnalystDashboard({ user, onLogout, onSavePhoto }) {
         </AnalystPanel>
       </div>
 
-      <AnalystPanel
-        title="Recent OCR Documents"
-        subtitle="Documents requiring analyst attention"
-      >
-        {pendingOCR === 0 ? (
-          <div className="analyst-empty">
-            No pending OCR documents.
-          </div>
-        ) : (
-          <div className="analyst-document-list">
-            {ocrItems
-              .filter((item) => item.status === "Pending")
-              .map((item) => (
-                <div className="analyst-document-row" key={item.id}>
-                  <FileText size={21} />
 
-                  <div>
-                    <strong>{item.document}</strong>
-                    <span>{item.facility}</span>
-                  </div>
-
-                  <span className="analyst-status pending">
-                    Pending
-                  </span>
-
-                  <button
-                    type="button"
-                    className="analyst-text-button"
-                    onClick={() => handleNavigation("OCR Review")}
-                  >
-                    Review
-                  </button>
-                </div>
-              ))}
-          </div>
-        )}
-      </AnalystPanel>
     </>
   );
 
@@ -392,107 +650,161 @@ export default function AnalystDashboard({ user, onLogout, onSavePhoto }) {
   // PCA ANALYSIS
   // -------------------------------------
 
-  const renderPCA = () => (
-    <>
-      <AnalystPageHeading
-        eyebrow="DATA ANALYSIS"
-        title="Principal Component Analysis"
-        description="Explore dimensionality reduction and variance explained by principal components."
-      />
+  
+const renderPCA = () => (
+  <>
+    <AnalystPageHeading
+      eyebrow="DATA ANALYSIS"
+      title="Principal Component Analysis"
+      description="Explore dimensionality reduction and variance explained by principal components."
+    />
 
+    {pcaLoading ? (
       <div className="analyst-info-banner">
         <Activity size={20} />
-        <span>
-          This is a demonstration of the PCA results interface.
-          Actual component calculations are not connected yet.
-        </span>
+        <span>Loading actual Firestore data and calculating PCA...</span>
       </div>
-
-      <div className="analyst-stats-grid">
-        <AnalystStatCard
-          icon={BarChart3}
-          value="05"
-          label="Components"
-          description="Illustrative components"
-        />
-
-        <AnalystStatCard
-          icon={TrendingUp}
-          value="85%"
-          label="Variance Explained"
-          description="Sample cumulative variance"
-        />
-
-        <AnalystStatCard
-          icon={Building2}
-          value="03"
-          label="Facilities"
-          description="Sample dataset"
-        />
-
-        <AnalystStatCard
-          icon={Activity}
-          value="08"
-          label="Variables"
-          description="Illustrative input variables"
-        />
+    ) : pcaError ? (
+      <div className="analyst-info-banner" role="alert">
+        <Activity size={20} />
+        <span>{pcaError}</span>
       </div>
-
-      <AnalystPanel
-        title="Explained Variance by Component"
-        subtitle="Illustrative percentage of variance"
-      >
-        <div className="analyst-chart large">
-          <ResponsiveContainer width="100%" height="100%">
-            <BarChart data={PCA_DATA}>
-              <CartesianGrid strokeDasharray="3 3" vertical={false} />
-              <XAxis dataKey="component" />
-              <YAxis unit="%" />
-              <Tooltip formatter={(value) => `${value}%`} />
-              <Bar
-                dataKey="variance"
-                fill="#397eb8"
-                radius={[5, 5, 0, 0]}
-              />
-            </BarChart>
-          </ResponsiveContainer>
+    ) : pcaData ? (
+      <>
+        <div className="analyst-info-banner">
+          <Activity size={20} />
+          <span>
+            PCA calculated from {pcaData.observationCount} actual
+            Firestore energy records across active facilities.
+          </span>
         </div>
-      </AnalystPanel>
 
-      <AnalystPanel
-        title="Component Summary"
-        subtitle="Sample PCA output"
-      >
-        <div className="analyst-table-wrap">
-          <table className="analyst-table">
-            <thead>
-              <tr>
-                <th>Component</th>
-                <th>Explained Variance</th>
-                <th>Cumulative Variance</th>
-              </tr>
-            </thead>
+        <div className="analyst-stats-grid">
+          <AnalystStatCard
+            icon={BarChart3}
+            value={String(pcaData.components.length).padStart(2, "0")}
+            label="Components"
+            description="Calculated principal components"
+          />
 
-            <tbody>
-              {PCA_DATA.map((item, index) => {
-                const cumulative = PCA_DATA
-                  .slice(0, index + 1)
-                  .reduce((total, row) => total + row.variance, 0);
+          <AnalystStatCard
+            icon={TrendingUp}
+            value={`${pcaData.varianceExplained.toFixed(1)}%`}
+            label="Variance Explained"
+            description="Cumulative variance of first 3 components"
+          />
 
-                return (
+          <AnalystStatCard
+            icon={Building2}
+            value={String(pcaData.facilityCount).padStart(2, "0")}
+            label="Facilities"
+            description="Facilities with energy records"
+          />
+
+          <AnalystStatCard
+            icon={Activity}
+            value={String(pcaData.variableCount).padStart(2, "0")}
+            label="Variables"
+            description="Numerical variables used"
+          />
+        </div>
+
+        <AnalystPanel
+          title="Explained Variance by Component"
+          subtitle="Calculated percentage of total variance"
+        >
+          <div className="analyst-chart large">
+            <ResponsiveContainer width="100%" height="100%">
+              <BarChart data={pcaData.components}>
+                <CartesianGrid
+                  strokeDasharray="3 3"
+                  vertical={false}
+                />
+
+                <XAxis dataKey="component" />
+
+                <YAxis unit="%" />
+
+                <Tooltip
+                  formatter={(value) => `${Number(value).toFixed(2)}%`}
+                />
+
+                <Bar
+                  dataKey="variance"
+                  name="Explained Variance"
+                  fill="#397eb8"
+                  radius={[5, 5, 0, 0]}
+                />
+              </BarChart>
+            </ResponsiveContainer>
+          </div>
+        </AnalystPanel>
+
+        <AnalystPanel
+          title="Component Summary"
+          subtitle="Actual PCA calculation results"
+        >
+          <div className="analyst-table-wrap">
+            <table className="analyst-table">
+              <thead>
+                <tr>
+                  <th>Component</th>
+                  <th>Eigenvalue</th>
+                  <th>Explained Variance</th>
+                  <th>Cumulative Variance</th>
+                </tr>
+              </thead>
+
+              <tbody>
+                {pcaData.components.map((item) => (
                   <tr key={item.component}>
                     <td>{item.component}</td>
-                    <td>{item.variance}%</td>
-                    <td>{cumulative}%</td>
+
+                    <td>{item.eigenvalue.toFixed(4)}</td>
+
+                    <td>{item.variance.toFixed(2)}%</td>
+
+                    <td>
+                      {item.cumulativeVariance.toFixed(2)}%
+                    </td>
                   </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-      </AnalystPanel>
-    </>
-  );
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </AnalystPanel>
+
+        <AnalystPanel
+          title="Variables Used in PCA"
+          subtitle="Numerical features retrieved from Firestore"
+        >
+          <div className="analyst-table-wrap">
+            <table className="analyst-table">
+              <thead>
+                <tr>
+                  <th>No.</th>
+                  <th>Variable</th>
+                  <th>Firestore Field</th>
+                </tr>
+              </thead>
+
+              <tbody>
+                {pcaData.features.map((feature, index) => (
+                  <tr key={feature.key}>
+                    <td>{index + 1}</td>
+                    <td>{feature.label}</td>
+                    <td>{feature.key}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </AnalystPanel>
+      </>
+    ) : null}
+  </>
+);
+
 
   // -------------------------------------
   // TOPSIS ANALYSIS
@@ -663,78 +975,196 @@ export default function AnalystDashboard({ user, onLogout, onSavePhoto }) {
   // ENERGY PREDICTIONS
   // -------------------------------------
 
-  const renderPredictions = () => (
+  
+const renderPredictions = () => {
+  const monthlyMap = {};
+
+  predictions.forEach((record) => {
+    const rawDate = record.prediction_date;
+
+    const date = rawDate?.toDate
+      ? rawDate.toDate()
+      : rawDate instanceof Date
+        ? rawDate
+        : new Date(rawDate);
+
+    if (Number.isNaN(date.getTime())) return;
+
+    const monthKey = `${date.getFullYear()}-${String(
+      date.getMonth() + 1
+    ).padStart(2, "0")}`;
+
+    if (!monthlyMap[monthKey]) {
+      monthlyMap[monthKey] = {
+        month: date.toLocaleDateString("en-MY", {
+          month: "short",
+          year: "numeric",
+        }),
+        actual: 0,
+        predicted: 0,
+        actualCount: 0,
+      };
+    }
+
+    const predicted = Number(record.predicted_energy_kwh);
+
+    if (Number.isFinite(predicted)) {
+      monthlyMap[monthKey].predicted += predicted;
+    }
+
+    if (
+      record.actual_energy_kwh !== null &&
+      record.actual_energy_kwh !== undefined
+    ) {
+      const actual = Number(record.actual_energy_kwh);
+
+      if (Number.isFinite(actual)) {
+        monthlyMap[monthKey].actual += actual;
+        monthlyMap[monthKey].actualCount += 1;
+      }
+    }
+  });
+
+  const chartData = Object.entries(monthlyMap)
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([, value]) => ({
+      ...value,
+      actual:
+        value.actualCount > 0 ? value.actual : null,
+    }));
+
+  const latestPrediction = predictions.length
+    ? predictions.reduce((latest, record) => {
+        const date = record.prediction_date?.toDate
+          ? record.prediction_date.toDate()
+          : new Date(record.prediction_date);
+
+        const latestDate = latest?.prediction_date?.toDate
+          ? latest.prediction_date.toDate()
+          : new Date(latest?.prediction_date);
+
+        return !latest || date > latestDate
+          ? record
+          : latest;
+      }, null)
+    : null;
+
+  return (
     <>
       <AnalystPageHeading
         eyebrow="ENERGY FORECASTING"
         title="Energy Predictions"
-        description="Review historical consumption and illustrative forecast results."
+        description="Review actual and predicted energy consumption retrieved from Firebase."
       />
 
-      <div className="analyst-info-banner">
-        <TrendingUp size={20} />
-        <span>
-          Forecast values are demonstration data. Connect the prediction service before using them for decisions.
-        </span>
-      </div>
-
-      <AnalystPanel
-        title="Historical vs Predicted Consumption"
-        subtitle="Illustrative energy consumption in kWh"
-      >
-        <div className="analyst-chart large">
-          <ResponsiveContainer width="100%" height="100%">
-            <LineChart data={MONTHLY_DATA}>
-              <CartesianGrid strokeDasharray="3 3" vertical={false} />
-              <XAxis dataKey="month" />
-              <YAxis />
-              <Tooltip />
-              <Legend />
-
-              <Line
-                type="monotone"
-                dataKey="energy"
-                name="Historical"
-                stroke="#397eb8"
-                strokeWidth={2}
-              />
-
-              <Line
-                type="monotone"
-                dataKey="predicted"
-                name="Predicted"
-                stroke="#16a085"
-                strokeWidth={2}
-                strokeDasharray="6 4"
-              />
-            </LineChart>
-          </ResponsiveContainer>
+      {predictionsLoading ? (
+        <AnalystPanel title="Loading Predictions">
+          <p>Retrieving prediction records from Firestore...</p>
+        </AnalystPanel>
+      ) : predictionsError ? (
+        <div className="analyst-info-banner">
+          <span>{predictionsError}</span>
         </div>
-      </AnalystPanel>
-
-      <AnalystPanel
-        title="Prediction Summary"
-        subtitle="Illustrative forecast information"
-      >
-        <div className="analyst-summary-grid">
-          <div>
-            <span>Forecast period</span>
-            <strong>Next 3 months</strong>
+      ) : predictions.length === 0 ? (
+        <AnalystPanel
+          title="No Prediction Records"
+          subtitle="There are currently no prediction records available."
+        >
+          <div className="analyst-empty-state">
+            <TrendingUp size={32} />
+            <p>
+              Prediction records will appear here once they
+              have been generated and saved to Firestore.
+            </p>
           </div>
+        </AnalystPanel>
+      ) : (
+        <>
+          <AnalystPanel
+            title="Historical vs Predicted Consumption"
+            subtitle="Monthly energy consumption in kWh from Firestore"
+          >
+            <div className="analyst-chart large">
+              <ResponsiveContainer width="100%" height="100%">
+                <LineChart data={chartData}>
+                  <CartesianGrid
+                    strokeDasharray="3 3"
+                    vertical={false}
+                  />
 
-          <div>
-            <span>Model</span>
-            <strong>Pending backend connection</strong>
-          </div>
+                  <XAxis dataKey="month" />
+                  <YAxis />
 
-          <div>
-            <span>Forecast status</span>
-            <strong>Preview only</strong>
-          </div>
-        </div>
-      </AnalystPanel>
+                  <Tooltip />
+                  <Legend />
+
+                  <Line
+                    type="monotone"
+                    dataKey="actual"
+                    name="Actual Consumption"
+                    stroke="#397eb8"
+                    strokeWidth={2}
+                    connectNulls={false}
+                  />
+
+                  <Line
+                    type="monotone"
+                    dataKey="predicted"
+                    name="Predicted Consumption"
+                    stroke="#16a085"
+                    strokeWidth={2}
+                    strokeDasharray="6 4"
+                  />
+                </LineChart>
+              </ResponsiveContainer>
+            </div>
+          </AnalystPanel>
+
+          <AnalystPanel
+            title="Prediction Summary"
+            subtitle="Information from saved prediction records"
+          >
+            <div className="analyst-summary-grid">
+              <div>
+                <span>Total prediction records</span>
+                <strong>{predictions.length}</strong>
+              </div>
+
+              <div>
+                <span>Records with actual values</span>
+                <strong>
+                  {
+                    predictions.filter(
+                      (item) =>
+                        item.actual_energy_kwh !== null &&
+                        item.actual_energy_kwh !== undefined
+                    ).length
+                  }
+                </strong>
+              </div>
+
+              <div>
+                <span>Latest prediction date</span>
+                <strong>
+                  {latestPrediction?.prediction_date?.toDate
+                    ? latestPrediction.prediction_date
+                        .toDate()
+                        .toLocaleDateString("en-MY")
+                    : latestPrediction?.prediction_date
+                      ? new Date(
+                          latestPrediction.prediction_date
+                        ).toLocaleDateString("en-MY")
+                      : "—"}
+                </strong>
+              </div>
+            </div>
+          </AnalystPanel>
+        </>
+      )}
     </>
   );
+};
+
 
   // -------------------------------------
   // SIMULATION

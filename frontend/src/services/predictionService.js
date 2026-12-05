@@ -19,7 +19,7 @@ import { COLLECTIONS } from "../constants/collections";
 
 const predictionRef = collection(
   db,
-  COLLECTIONS.ENERGY_PREDICTIONS
+  COLLECTIONS.ENERGY_PREDICTION
 );
 
 // Manager has full control.
@@ -151,7 +151,7 @@ export async function getPredictionById(predictionId) {
 
   const predictionDocRef = doc(
     db,
-    COLLECTIONS.ENERGY_PREDICTIONS,
+    COLLECTIONS.ENERGY_PREDICTION,
     predictionId
   );
 
@@ -213,7 +213,7 @@ export async function updatePrediction(
 
   const predictionDocRef = doc(
     db,
-    COLLECTIONS.ENERGY_PREDICTIONS,
+    COLLECTIONS.ENERGY_PREDICTION,
     predictionId
   );
 
@@ -244,11 +244,27 @@ export async function deletePrediction(
 
   const predictionDocRef = doc(
     db,
-    COLLECTIONS.ENERGY_PREDICTIONS,
+    COLLECTIONS.ENERGY_PREDICTION,
     predictionId
   );
 
   await deleteDoc(predictionDocRef);
 
   return true;
+}
+
+// Get predictions across all facilities
+// Analyst read-only dashboard
+export async function getAllPredictions() {
+  const q = query(
+    predictionRef,
+    orderBy("prediction_date", "desc")
+  );
+
+  const snapshot = await getDocs(q);
+
+  return snapshot.docs.map((item) => ({
+    prediction_id: item.id,
+    ...item.data(),
+  }));
 }

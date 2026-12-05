@@ -20,7 +20,7 @@ import { ROLE_PERMISSIONS } from "../constants/roles";
 
 const featureRef = collection(
   db,
-  COLLECTIONS.FEATURE_IMPORTANCE
+  COLLECTIONS.FEATURES_IMPORTANCE
 );
 
 // Centralized permission checking
@@ -145,7 +145,7 @@ export async function getFeatureImportanceById(featuresId) {
 
   const featureDocRef = doc(
     db,
-    COLLECTIONS.FEATURE_IMPORTANCE,
+    COLLECTIONS.FEATURES_IMPORTANCE,
     featuresId
   );
 
@@ -203,7 +203,7 @@ export async function updateFeatureImportance(
 
   const featureDocRef = doc(
     db,
-    COLLECTIONS.FEATURE_IMPORTANCE,
+    COLLECTIONS.FEATURES_IMPORTANCE,
     featuresId
   );
 
@@ -238,7 +238,7 @@ export async function deleteFeatureImportance(
 
   const featureDocRef = doc(
     db,
-    COLLECTIONS.FEATURE_IMPORTANCE,
+    COLLECTIONS.FEATURES_IMPORTANCE,
     featuresId
   );
 

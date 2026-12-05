@@ -19,7 +19,7 @@ import { COLLECTIONS } from "../constants/collections";
 
 const measurementRef = collection(
   db,
-  COLLECTIONS.EQUIPMENT_ENERGY_MEASUREMENTS
+  COLLECTIONS.EQUIPMENT_ENERGY_DATA
 );
 
 // EnergyLens permission policy
@@ -184,7 +184,7 @@ export async function getEquipmentEnergyMeasurement(
 
   const measurementDocRef = doc(
     db,
-    COLLECTIONS.EQUIPMENT_ENERGY_MEASUREMENTS,
+    COLLECTIONS.EQUIPMENT_ENERGY_DATA,
     measurementId
   );
 
@@ -226,7 +226,7 @@ export async function createEquipmentEnergyMeasurement(
 
   const measurementDocRef = doc(
     db,
-    COLLECTIONS.EQUIPMENT_ENERGY_MEASUREMENTS,
+    COLLECTIONS.EQUIPMENT_ENERGY_DATA,
     measurementId
   );
 
@@ -278,7 +278,7 @@ export async function updateEquipmentEnergyMeasurement(
 
   const measurementDocRef = doc(
     db,
-    COLLECTIONS.EQUIPMENT_ENERGY_MEASUREMENTS,
+    COLLECTIONS.EQUIPMENT_ENERGY_DATA,
     measurementId
   );
 
@@ -311,7 +311,7 @@ export async function deleteEquipmentEnergyMeasurement(
 
   const measurementDocRef = doc(
     db,
-    COLLECTIONS.EQUIPMENT_ENERGY_MEASUREMENTS,
+    COLLECTIONS.EQUIPMENT_ENERGY_DATA,
     measurementId
   );
 
