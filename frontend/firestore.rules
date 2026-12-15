@@ -43,6 +43,27 @@ service cloud.firestore {
       return hasRole('staff');
     }
 
+    function isStakeholder() {
+      return hasRole('stakeholder');
+    }
+
+    function isAssignedFacility(facilityId) {
+      return isActiveUser()
+        && userProfile().get('facilityIds', []).hasAny([facilityId]);
+    }
+
+    function canReadFacilityData(facilityId) {
+      return isManager()
+        || isAnalyst()
+        || ((isStaff() || isStakeholder())
+          && isAssignedFacility(facilityId));
+    }
+
+    function canWriteFacilityData(facilityId) {
+      return isManager()
+        || (isStaff() && isAssignedFacility(facilityId));
+    }
+
     function canViewOCR() {
       return isManager() || isAnalyst() || isStaff();
     }
@@ -94,6 +115,75 @@ service cloud.firestore {
           'stakeholder'
         ]
         && request.resource.data.active is bool;
+
+      allow delete: if isManager();
+    }
+
+    // ==========================================
+    // FACILITIES
+    // ==========================================
+
+    match /facilities/{facilityId} {
+      // Managers and Analysts can browse active facilities.
+      // Staff and Stakeholders can read only assigned facilities.
+      allow get: if isManager()
+        || isAnalyst()
+        || ((isStaff() || isStakeholder())
+          && isAssignedFacility(facilityId));
+
+      allow list: if isManager() || isAnalyst();
+
+      // Facility administration is Manager-only.
+      allow create, update, delete: if isManager();
+    }
+
+    // ==========================================
+    // ENERGY DATA
+    // ==========================================
+
+    match /energy_data/{energyId} {
+      allow get, list: if canReadFacilityData(resource.data.facility_id);
+
+      allow create: if canWriteFacilityData(request.resource.data.facility_id)
+        && request.resource.data.created_by == request.auth.uid
+        && request.resource.data.facility_id is string
+        && request.resource.data.record_date is timestamp
+        && request.resource.data.electricity_consumption_kwh is number
+        && request.resource.data.peak_demand_kw is number
+        && request.resource.data.energy_use_intensity is number
+        && request.resource.data.historical_consumption is number;
+
+      allow update: if canWriteFacilityData(resource.data.facility_id)
+        && request.resource.data.facility_id == resource.data.facility_id
+        && request.resource.data.updated_by == request.auth.uid;
+
+      allow delete: if isManager();
+    }
+
+    // ==========================================
+    // COST DATA
+    // ==========================================
+
+    match /cost_data/{costId} {
+      allow get, list: if canReadFacilityData(resource.data.facility_id);
+
+      allow create: if canWriteFacilityData(request.resource.data.facility_id)
+        && request.resource.data.created_by == request.auth.uid
+        && request.resource.data.facility_id is string
+        && request.resource.data.energy_id is string
+        && request.resource.data.record_date is timestamp
+        && request.resource.data.electricity_cost is number
+        && request.resource.data.cost_per_kwh is number
+        && existsAfter(
+          /databases/$(database)/documents/energy_data/$(request.resource.data.energy_id)
+        )
+        && getAfter(
+          /databases/$(database)/documents/energy_data/$(request.resource.data.energy_id)
+        ).data.facility_id == request.resource.data.facility_id;
+
+      allow update: if canWriteFacilityData(resource.data.facility_id)
+        && request.resource.data.facility_id == resource.data.facility_id
+        && request.resource.data.updated_by == request.auth.uid;
 
       allow delete: if isManager();
     }
@@ -154,7 +244,9 @@ service cloud.firestore {
             'reviewRequired',
             'approvedBy',
             'approvedAt',
-            'updatedAt'
+            'updatedAt',
+            'linkedEnergyId',
+            'linkedCostId'
           ])
         && request.resource.data.status == 'approved'
         && request.resource.data.approvedBy == request.auth.uid

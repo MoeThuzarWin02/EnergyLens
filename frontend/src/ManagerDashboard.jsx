@@ -44,7 +44,8 @@ import {
 } from "lucide-react";
 import "./ManagerDashboard.css";
 import {
-  getAllManagerRecords,
+  getManagerRecordsPage,
+  getAllManagerRecordsCount,
   updateManagerRecord,
   deleteManagerRecord,
 } from "./services/managerRecordService";
@@ -221,6 +222,18 @@ export default function ManagerDashboard({
   const [assignmentUser, setAssignmentUser] = useState(null);
   const [selectedFacilityIds, setSelectedFacilityIds] = useState([]);
   const [assignmentSaving, setAssignmentSaving] = useState(false);
+    // ========================================
+  // MANAGER RECORD PAGINATION
+  // ========================================
+
+  // In "All Categories", fetch 2 from each of the five collections
+  // (10 total). In a single category, fetch 10 records per page.
+  const RECORDS_PER_PAGE = 10;
+
+  const [recordPage, setRecordPage] = useState(1);
+  const [recordCounts, setRecordCounts] = useState({});
+  const [recordCursorHistory, setRecordCursorHistory] = useState([{}]);
+  const [hasNextPage, setHasNextPage] = useState(false);
 
   // Load all user profiles from Firestore, including inactive accounts.
   useEffect(() => {
@@ -321,49 +334,83 @@ export default function ManagerDashboard({
     };
   }, []);
 
-  // Load actual records from Firestore
-
-  // Load all Manager records from Firestore
+  // Load total counts without downloading every record.
   useEffect(() => {
     let cancelled = false;
 
-    async function loadManagerRecords() {
+    async function loadRecordCounts() {
       try {
-        setRecordsLoading(true);
-        setRecordsError("");
-
-        const result = await getAllManagerRecords();
-
-        if (!cancelled) {
-          setManagedRecords(result);
-        }
+        const counts = await getAllManagerRecordsCount();
+        if (!cancelled) setRecordCounts(counts || {});
       } catch (error) {
-        console.error("Manager records loading error:", error);
-
-        if (!cancelled) {
-          setRecordsError(
-            error.message || "Unable to load records."
-          );
-        }
-      } finally {
-        if (!cancelled) {
-          setRecordsLoading(false);
-        }
+        console.error("Manager record count loading error:", error);
       }
     }
 
-    loadManagerRecords();
-
+    loadRecordCounts();
     return () => {
       cancelled = true;
     };
   }, []);
 
+  // Load only the requested Firestore page.
+  useEffect(() => {
+    let cancelled = false;
+
+    async function loadManagerRecordsPage() {
+      try {
+        setRecordsLoading(true);
+        setRecordsError("");
+
+        const pageSize = RECORDS_PER_PAGE;
+
+        const cursors = recordCursorHistory[recordPage - 1] || {};
+
+        const result = await getManagerRecordsPage({
+          categoryKey: recordCategory,
+          pageSize,
+          cursors,
+        });
+
+        if (cancelled) return;
+
+        const pageRecords = {};
+        let moreRecords = false;
+
+        Object.entries(result || {}).forEach(([category, page]) => {
+          pageRecords[category] = page.records || [];
+          if (page.hasMore) moreRecords = true;
+        });
+
+        setManagedRecords(pageRecords);
+        setHasNextPage(moreRecords);
+      } catch (error) {
+        console.error("Manager records loading error:", error);
+        if (!cancelled) {
+          setRecordsError(
+            error.message || "Unable to load records from Firestore."
+          );
+        }
+      } finally {
+        if (!cancelled) setRecordsLoading(false);
+      }
+    }
+
+    loadManagerRecordsPage();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [recordCategory, recordPage, recordCursorHistory]);
 
   const allRecords = useMemo(
-    () => Object.entries(managedRecords || {}).flatMap(([category, items]) =>
-      (Array.isArray(items) ? items : []).map((item) => ({ ...item, category }))
-    ),
+    () =>
+      Object.entries(managedRecords || {}).flatMap(([category, items]) =>
+        (Array.isArray(items) ? items : []).map((item) => ({
+          ...item,
+          category,
+        }))
+      ),
     [managedRecords]
   );
 
@@ -382,13 +429,74 @@ const filteredFacilities = facilities.filter((facility) =>
     .includes(searchTerm.toLowerCase())
 );
 
-  const filteredRecords = allRecords.filter((record) => {
-    const matchesCategory = recordCategory === "All" || record.category === recordCategory;
-    const matchesSearch = Object.values(record).some((value) =>
+  // Records are already filtered by category in Firestore. Search applies
+  // to the currently loaded page so pagination stays efficient.
+  const filteredRecords = allRecords.filter((record) =>
+    Object.values(record).some((value) =>
       String(value ?? "").toLowerCase().includes(searchTerm.toLowerCase())
-    );
-    return matchesCategory && matchesSearch;
-  });
+    )
+  );
+
+  const totalRecordCount =
+    recordCategory === "All"
+      ? Object.values(recordCounts).reduce(
+          (sum, count) => sum + Number(count || 0),
+          0
+        )
+      : Number(recordCounts[recordCategory] || 0);
+
+  const recordsPerPageTotal =
+    recordCategory === "All"
+      ? RECORDS_PER_PAGE * RECORD_CATEGORIES.length
+      : RECORDS_PER_PAGE;
+
+  const cumulativeRecordsLoaded = Math.min(
+    (recordPage - 1) * recordsPerPageTotal + allRecords.length,
+    totalRecordCount
+  );
+
+  const changeRecordCategory = (categoryKey) => {
+    setRecordCategory(categoryKey);
+    setRecordPage(1);
+    setRecordCursorHistory([{}]);
+    setSearchTerm("");
+  };
+
+  const goToNextRecordPage = async () => {
+    if (!hasNextPage || recordsLoading) return;
+
+    try {
+      const pageSize = RECORDS_PER_PAGE;
+
+      const currentCursors =
+        recordCursorHistory[recordPage - 1] || {};
+
+      const result = await getManagerRecordsPage({
+        categoryKey: recordCategory,
+        pageSize,
+        cursors: currentCursors,
+      });
+
+      const nextCursors = {};
+      Object.entries(result || {}).forEach(([category, page]) => {
+        if (page.cursor) nextCursors[category] = page.cursor;
+      });
+
+      setRecordCursorHistory((history) => [
+        ...history.slice(0, recordPage),
+        nextCursors,
+      ]);
+      setRecordPage((page) => page + 1);
+    } catch (error) {
+      console.error("Unable to prepare next record page:", error);
+      showNotice(error.message || "Unable to load the next page.");
+    }
+  };
+
+  const goToPreviousRecordPage = () => {
+    if (recordPage <= 1 || recordsLoading) return;
+    setRecordPage((page) => page - 1);
+  };
 
   const showNotice = (message) => {
     setNotice(message);
@@ -817,11 +925,12 @@ const openRecordEditor = (record) => {
 
     setManagedRecords((current) => ({
       ...current,
-      [editingRecord.category]: current[editingRecord.category].map(
-        (item) =>
-          item.id === editingRecord.id
-            ? { ...item, ...updatedFields }
-            : item
+      [editingRecord.category]: (
+        current[editingRecord.category] || []
+      ).map((item) =>
+        item.id === editingRecord.id
+          ? { ...item, ...updatedFields }
+          : item
       ),
     }));
 
@@ -854,6 +963,14 @@ const confirmDeleteRecord = async () => {
         current[recordToDelete.category] || []
       ).filter(
         (item) => item.id !== recordToDelete.id
+      ),
+    }));
+
+    setRecordCounts((current) => ({
+      ...current,
+      [recordToDelete.category]: Math.max(
+        0,
+        Number(current[recordToDelete.category] || 0) - 1
       ),
     }));
 
@@ -1192,21 +1309,21 @@ const renderRecords = () => (
       <button
         type="button"
         className={`manager-record-category-card ${recordCategory === "All" ? "selected" : ""}`}
-        onClick={() => setRecordCategory("All")}
+        onClick={() => changeRecordCategory("All")}
       >
         <span>All Categories</span>
-        <strong>{allRecords.length}</strong>
+        <strong>{Object.values(recordCounts).reduce((sum, count) => sum + Number(count || 0), 0)}</strong>
       </button>
 
       {RECORD_CATEGORIES.map((category) => {
-        const count = (managedRecords[category.key] || []).length;
+        const count = Number(recordCounts[category.key] || 0);
 
         return (
           <button
             type="button"
             key={category.key}
             className={`manager-record-category-card ${recordCategory === category.key ? "selected" : ""}`}
-            onClick={() => setRecordCategory(category.key)}
+            onClick={() => changeRecordCategory(category.key)}
           >
             <span>{category.label}</span>
             <strong>{count}</strong>
@@ -1224,7 +1341,9 @@ const renderRecords = () => (
               : getRecordCategoryLabel(recordCategory)}
           </h2>
           <p>
-            {filteredRecords.length} of {allRecords.length} records shown
+            {filteredRecords.length} shown on this page ·{" "}
+            {cumulativeRecordsLoaded.toLocaleString()} of{" "}
+            {totalRecordCount.toLocaleString()} records loaded
           </p>
         </div>
 
@@ -1328,21 +1447,41 @@ const renderRecords = () => (
 
           <div className="manager-pagination">
             <span>
-              Showing {filteredRecords.length} of {allRecords.length} records
+              Page {recordPage} · Showing {filteredRecords.length} records ·{" "}
+              {cumulativeRecordsLoaded.toLocaleString()} of{" "}
+              {totalRecordCount.toLocaleString()} records loaded
             </span>
+            <div className="manager-pagination-actions">
+              <button
+                type="button"
+                className="manager-secondary-button"
+                onClick={goToPreviousRecordPage}
+                disabled={recordPage === 1 || recordsLoading}
+              >
+                Previous
+              </button>
+              <button
+                type="button"
+                className="manager-secondary-button"
+                onClick={goToNextRecordPage}
+                disabled={!hasNextPage || recordsLoading}
+              >
+                Next
+              </button>
+            </div>
           </div>
         </>
       ) : (
         <EmptyState
           icon={Database}
           title={
-            allRecords.length
-              ? "No matching records"
+            totalRecordCount > 0
+              ? "No matching records on this page"
               : "No records available yet"
           }
           description={
-            allRecords.length
-              ? "Change the category filter or search term and try again."
+            totalRecordCount > 0
+              ? "Change the search term or move to another page."
               : "Records saved from the Staff workspace will appear here."
           }
         />

@@ -58,3 +58,8 @@ Thumbs.db
 
 # Old root source backup (project now uses frontend/src)
 /src/
+
+# Additional private files
+backend/firebase-service-account.json
+EnergyLens_Backup_*/
+*.bundle

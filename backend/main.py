@@ -1,15 +1,16 @@
-
-from fastapi import FastAPI
+﻿from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-# Create FastAPI application
+from routers.ocr_router import router as ocr_router
+
+
 app = FastAPI(
     title="EnergyLens API",
     description="Backend API for EnergyLens Energy Management System",
     version="1.0.0"
 )
 
-# React frontend connection
+
 app.add_middleware(
     CORSMiddleware,
     allow_origins=[
@@ -23,7 +24,10 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# Homepage endpoint
+
+app.include_router(ocr_router)
+
+
 @app.get("/")
 async def home():
     return {
@@ -32,7 +36,6 @@ async def home():
     }
 
 
-# Health check endpoint
 @app.get("/health")
 async def health_check():
     return {
@@ -41,7 +44,6 @@ async def health_check():
     }
 
 
-# API information endpoint
 @app.get("/api/info")
 async def api_info():
     return {
