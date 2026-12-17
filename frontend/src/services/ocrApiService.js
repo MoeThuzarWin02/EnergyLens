@@ -9,7 +9,7 @@ async function getAuthHeaders() {
   const user = auth.currentUser;
 
   if (!user) {
-    throw new Error("Please sign in before uploading.");
+    throw new Error("Please sign in before processing.");
   }
 
   const token = await user.getIdToken();
@@ -19,7 +19,52 @@ async function getAuthHeaders() {
   };
 }
 
-// Upload document and process OCR
+// Shared response handler
+async function handleOCRResponse(response, defaultMessage) {
+  const result = await response.json().catch(() => ({}));
+
+  if (!response.ok) {
+    throw new Error(
+      result.detail || defaultMessage
+    );
+  }
+
+  return result;
+}
+
+// NEW: Extract document WITHOUT saving to Firestore
+export async function extractOCRDocument(
+  file,
+  facilityId,
+  facilityName = ""
+) {
+  if (!file || !facilityId) {
+    throw new Error("File and facility are required.");
+  }
+
+  const headers = await getAuthHeaders();
+  const formData = new FormData();
+
+  formData.append("file", file);
+  formData.append("facility_id", facilityId);
+  formData.append("facility_name", facilityName);
+
+  const response = await fetch(
+    `${API_BASE_URL}/api/ocr/extract`,
+    {
+      method: "POST",
+      headers,
+      body: formData,
+    }
+  );
+
+  return handleOCRResponse(
+    response,
+    "Document extraction failed."
+  );
+}
+
+// EXISTING: Upload and save OCR document
 export async function uploadOCRDocument(
   file,
   facilityId,
@@ -45,19 +90,18 @@ export async function uploadOCRDocument(
     }
   );
 
-  const result = await response.json();
-
-  if (!response.ok) {
-    throw new Error(
-      result.detail || "Document upload failed."
-    );
-  }
-
-  return result;
+  return handleOCRResponse(
+    response,
+    "Document upload failed."
+  );
 }
 
-// Retrieve original document for preview
+// Existing: Retrieve original document for preview
 export async function getOCRDocumentPreview(documentId) {
+  if (!documentId) {
+    throw new Error("Document ID is required.");
+  }
+
   const headers = await getAuthHeaders();
 
   const response = await fetch(

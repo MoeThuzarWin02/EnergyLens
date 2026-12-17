@@ -63,3 +63,12 @@ Thumbs.db
 backend/firebase-service-account.json
 EnergyLens_Backup_*/
 *.bundle
+
+# Local files
+backend/.local_storage/
+
+# Backup files
+frontend/src/App.backup.jsx
+
+# ZIP archives
+EnergyLens_Source.zip

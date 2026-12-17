@@ -41,8 +41,10 @@ def process_extracted_text(
     translated_text = translation_result["translated_text"]
 
     # 3. Extract original OCR fields
-    extracted_fields = extract_energy_fields(translated_text)
-
+    extracted_fields = extract_energy_fields(
+        translated_text,
+        original_text=original_text,
+    )
     # 4. Estimate missing values using facility history
     historical_estimation = {
         "status": "not_requested",
