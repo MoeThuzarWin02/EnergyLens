@@ -3,3 +3,8 @@ uvicorn[standard]==0.54.0
 firebase-admin==7.8.0
 python-dotenv==1.2.4
 python-multipart==0.0.34
+
+# OCR processing
+pytesseract==0.3.13
+Pillow==13.0.0
+PyMuPDF==1.28.2

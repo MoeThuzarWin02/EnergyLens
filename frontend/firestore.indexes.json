@@ -1,4 +1,52 @@
+
 {
-  "indexes": [],
+  "indexes": [
+    {
+      "collectionGroup": "energy_data",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "facility_id",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "record_type",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "record_date",
+          "order": "DESCENDING"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "energy_data",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "facility_id",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "record_date",
+          "order": "DESCENDING"
+        }
+      ]
+    },
+    {
+      "collectionGroup": "cost_data",
+      "queryScope": "COLLECTION",
+      "fields": [
+        {
+          "fieldPath": "facility_id",
+          "order": "ASCENDING"
+        },
+        {
+          "fieldPath": "record_date",
+          "order": "DESCENDING"
+        }
+      ]
+    }
+  ],
   "fieldOverrides": []
 }

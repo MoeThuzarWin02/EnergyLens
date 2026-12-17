@@ -7,12 +7,21 @@ import {
   observeAuthState,
 } from "./services/authService";
 
-import {
-  getEnergyLensRecords,
-  getEnergyLensStatistics,
-} from "./services/energyLensDataService";
-
 import { getCurrentUserProfile } from "./services/userService";
+
+// Facility management
+import {
+  getAllFacilities,
+  getUserFacilities,
+} from "./services/facilityService";
+import {
+  createMonthlyBillRecords
+} from "./services/monthlyBillService";
+// FastAPI OCR connection
+import {
+  uploadOCRDocument,
+  getOCRDocumentPreview,
+} from "./services/ocrApiService";
 
 import { BrowserMultiFormatReader } from "@zxing/browser";
 
@@ -138,6 +147,37 @@ const recordsItems = [
 // Preliminary structure only.
 
 // ========================================
+
+// Convert OCR billing periods such as 01/10/2026 - 31/10/2026
+// into date-input values. Unrecognised dates remain blank for Staff entry.
+function parseBillingPeriod(period) {
+  if (!period) return { start: "", end: "" };
+
+  const matches = [...String(period).matchAll(
+    /(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{4})/g
+  )];
+
+  const toISO = (match) => {
+    if (!match) return "";
+    const day = Number(match[1]);
+    const month = Number(match[2]);
+    const year = Number(match[3]);
+    const date = new Date(year, month - 1, day);
+
+    if (
+      date.getFullYear() !== year ||
+      date.getMonth() !== month - 1 ||
+      date.getDate() !== day
+    ) return "";
+
+    return `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+  };
+
+  return {
+    start: toISO(matches[0]),
+    end: toISO(matches[1]),
+  };
+}
 
 const entryPages = {
 
@@ -395,6 +435,31 @@ const entryPages = {
 
             type: "date",
 
+          },
+
+          {
+            name: "consumption",
+            label: "Electricity Consumption (kWh)",
+            type: "number",
+            placeholder: "Enter monthly consumption",
+          },
+          {
+            name: "demand",
+            label: "Peak Demand (kW)",
+            type: "number",
+            placeholder: "Enter maximum demand",
+          },
+          {
+            name: "historical_consumption",
+            label: "Historical Average Consumption (kWh)",
+            type: "number",
+            placeholder: "Approve historical estimate or enter value",
+          },
+          {
+            name: "energy_use_intensity",
+            label: "Energy Use Intensity (kWh/m²)",
+            type: "number",
+            placeholder: "Approve calculated estimate or enter value",
           },
 
           {
@@ -1381,106 +1446,76 @@ function Sidebar({ activeNav, onNavigate }) {
 
 // ========================================
 
-function EntryField({ field, value, onChange }) {
 
+function EntryField({ field, value, onChange }) {
   const id = `entry-${field.name}`;
 
   return (
-
     <div
-
       className={`entry-field ${
-
         field.fullWidth ? "full-width" : ""
-
       }`}
-
     >
-
       <label htmlFor={id}>
-
         {field.label}
-
-        <span className="field-optional">
-
-          Optional
-
+        <span className="field-required">
+          * Required
         </span>
-
       </label>
 
       {field.type === "select" ? (
-
         <select
-
           id={id}
-
           name={field.name}
-
-          value={value}
-
-          onChange={(event) => onChange(field.name, event.target.value)}
-
+          value={value ?? ""}
+          required
+          onChange={(event) =>
+            onChange(field.name, event.target.value)
+          }
         >
-
-          <option value="">Select {field.label}</option>
+          <option value="" disabled>
+            Select {field.label}
+          </option>
 
           {field.options.map((option) => (
-
             <option key={option} value={option}>
-
               {option}
-
             </option>
-
           ))}
-
         </select>
-
       ) : field.type === "textarea" ? (
-
         <textarea
-
           id={id}
-
           name={field.name}
-
           rows={4}
-
-          value={value}
-
+          value={value ?? ""}
           placeholder={field.placeholder || "Enter information"}
-
-          onChange={(event) => onChange(field.name, event.target.value)}
-
+          required
+          onChange={(event) =>
+            onChange(field.name, event.target.value)
+          }
         />
-
       ) : (
-
         <input
-
           id={id}
-
           name={field.name}
-
           type={field.type || "text"}
-
-          step={field.type === "number" ? "any" : undefined}
-
-          value={value}
-
+          step={
+            field.type === "number" ? "any" : undefined
+          }
+          min={
+            field.type === "number" ? "0" : undefined
+          }
+          value={value ?? ""}
           placeholder={field.placeholder || "Enter information"}
-
-          onChange={(event) => onChange(field.name, event.target.value)}
-
+          required
+          onChange={(event) =>
+            onChange(field.name, event.target.value)
+          }
         />
-
       )}
-
     </div>
-
   );
-
 }
 
 // ========================================
@@ -2363,81 +2398,263 @@ function PlaceholderPage({ title, onBack }) {
 
 }
 
-function DocumentExtractionPage({ selectedFile, onBack, onSave }) {
-  const [formType, setFormType] = useState("Energy Data Entry");
+function DocumentExtractionPage({
+  selectedFile,
+  currentUser,
+  facilities,
+  selectedFacilityId,
+  setSelectedFacilityId,
+  isLoadingFacilities,
+  onBack,
+  onSave,
+}) {
+  const [formType, setFormType] = useState("Cost Data Entry");
   const [formValues, setFormValues] = useState({});
+  const [historicalEstimation, setHistoricalEstimation] = useState(null);
+
+  const [estimatedFields, setEstimatedFields] = useState([]);
+
+  const [approvedEstimates, setApprovedEstimates] = useState({});
   const [isExtracted, setIsExtracted] = useState(false);
   const [showExtractedText, setShowExtractedText] = useState(false);
   const [extractedText, setExtractedText] = useState("");
+  const [isProcessing, setIsProcessing] = useState(false);
+  const [processingError, setProcessingError] = useState("");
+  const [documentId, setDocumentId] = useState("");
+  const [previewUrl, setPreviewUrl] = useState("");
+  const [showPreview, setShowPreview] = useState(false);
 
   const config = entryPages[formType];
   const Icon = config.icon;
+  const selectedFacility = facilities.find(
+    (facility) => facility.facilityId === selectedFacilityId
+  );
 
-  const handleExtractAndFill = () => {
-    const emptyValues = {};
+  useEffect(() => {
+    return () => {
+      if (previewUrl) URL.revokeObjectURL(previewUrl);
+    };
+  }, [previewUrl]);
 
-    config.sections.forEach((section) => {
-      section.fields.forEach((field) => {
-        emptyValues[field.name] = "";
+  const handleExtractAndFill = async () => {
+    if (!selectedFile) {
+      setProcessingError("Please select a document before extracting.");
+      return;
+    }
+
+    if (!selectedFacilityId) {
+      setProcessingError("Please select a facility before extracting.");
+      return;
+    }
+
+    setIsProcessing(true);
+    setProcessingError("");
+    setIsExtracted(false);
+    setShowExtractedText(false);
+    setFormValues({});
+
+    try {
+      const result = await uploadOCRDocument(
+        selectedFile,
+        selectedFacilityId,
+        selectedFacility?.facilityName || selectedFacility?.name || ""
+      );
+
+      // Read the actual FastAPI response structure
+      const ocrResult = result?.ocr || {};
+
+      const extractedFields =
+        ocrResult?.extracted_fields || {};
+
+      // Historical estimation returned by backend
+      const estimation =
+        ocrResult?.historical_estimation || {};
+
+      setHistoricalEstimation(estimation);
+
+      setEstimatedFields(
+        estimation?.estimated_fields || []
+      );
+
+      setApprovedEstimates({});
+
+      const originalText =
+        ocrResult?.original_text || "";
+
+      const translatedText =
+        ocrResult?.translated_text || originalText;
+
+      // Use the actual backend document ID
+      setDocumentId(result?.documentId || "");
+
+      const emptyValues = {};
+      config.sections.forEach((section) => {
+        section.fields.forEach((field) => {
+          emptyValues[field.name] = "";
+        });
       });
-    });
 
-    // Temporary demonstration values.
-    // Replace these with actual OCR API results later.
-    const demoValues = {
-      "Energy Data Entry": {
+      const facilityName =
+        selectedFacility?.facilityName ||
+        selectedFacility?.name ||
+        "";
+
+      const billingDates = parseBillingPeriod(
+        extractedFields.billing_period
+      );
+
+      const extractedValues = {
+        facility: facilityName,
+        meter_number: extractedFields.meter_number ?? "",
+        billing_start: billingDates.start,
+        billing_end: billingDates.end,
+        consumption:
+          extractedFields.consumption_kwh != null
+            ? String(extractedFields.consumption_kwh)
+            : "",
+        consumption_unit: extractedFields.consumption_kwh != null ? "kWh" : "",
+        demand:
+          extractedFields.maximum_demand_kw != null
+            ? String(extractedFields.maximum_demand_kw)
+            : "",
+        demand_unit: extractedFields.maximum_demand_kw != null ? "kW" : "",
+        historical_consumption: "",
+        energy_use_intensity: "",
         energy_source: "Electricity",
-        meter_type: "Main Meter",
-        consumption: "12500",
-        consumption_unit: "kWh",
-        demand: "85",
-        demand_unit: "kW",
-      },
-
-      "Cost Data Entry": {
         cost_category: "Electricity",
         currency: "MYR (RM)",
-        amount: "6250.00",
-        total_amount: "6250.00",
-      },
-    };
+        amount:
+          extractedFields.bill_amount_myr != null
+            ? String(extractedFields.bill_amount_myr)
+            : "",
+        total_amount:
+          extractedFields.bill_amount_myr != null
+            ? String(extractedFields.bill_amount_myr)
+            : "",
+        tax_amount: extractedFields.tax_amount_myr != null
+          ? String(extractedFields.tax_amount_myr)
+          : "",
+        invoice_reference: extractedFields.invoice_reference ?? "",
+        remarks: extractedFields.billing_period
+          ? `Billing period: ${extractedFields.billing_period}`
+          : "",
+      };
 
-    setFormValues({
-      ...emptyValues,
-      ...(demoValues[formType] || {}),
-    });
+      setFormValues({
+        ...emptyValues,
+        ...Object.fromEntries(
+          Object.entries(extractedValues).filter(
+            ([key]) => Object.prototype.hasOwnProperty.call(emptyValues, key)
+          )
+        ),
+      });
 
-    setExtractedText(
-      `DEMO MODE â€” OCR NOT CONNECTED
+      setExtractedText(
+        [
+          "ORIGINAL OCR TEXT",
+          originalText || "No original text was returned by the OCR service.",
+          "",
+          "ENGLISH TRANSLATION",
+          translatedText || "No translated text was returned by the OCR service.",
+          "",
+          "EXTRACTED FIELDS",
+          JSON.stringify(extractedFields, null, 2),
+        ].join("\n")
+      );
 
-Uploaded document: ${selectedFile?.name || "Unknown"}
 
-The actual Malay text from your electricity bill has not been extracted yet.
-
-The OCR and Malay-to-English translation service will be integrated later.
-
-The values currently displayed in the form are demonstration values, not verified information from your uploaded bill.`
-    );
-
-    setIsExtracted(true);
-    setShowExtractedText(false);
+      setIsExtracted(true);
+      setShowExtractedText(false);
+    } catch (error) {
+      console.error("OCR document processing failed:", error);
+      setProcessingError(
+        error?.message || "Unable to process this document. Please try again."
+      );
+    } finally {
+      setIsProcessing(false);
+    }
   };
 
   const handleFieldChange = (name, value) => {
+    const fieldToEstimate = {
+      consumption: "consumption_kwh",
+      demand: "maximum_demand_kw",
+      historical_consumption: "historical_consumption",
+      energy_use_intensity: "energy_use_intensity",
+    };
+    const estimateKey = fieldToEstimate[name];
+
+    if (
+      estimateKey &&
+      estimatedFields.some((item) => item.field === estimateKey)
+    ) {
+      // A manual edit after approval requires the Staff member to approve again.
+      setApprovedEstimates((current) => ({
+        ...current,
+        [estimateKey]: false,
+      }));
+    }
+
     setFormValues((current) => ({
       ...current,
       [name]: value,
     }));
   };
 
-  const handleSave = (event) => {
+  const handleSave = async (event) => {
     event.preventDefault();
-    onSave(config.title, formValues);
+
+    const unapprovedEstimates = estimatedFields.filter(
+      (estimate) =>
+        estimate.requires_approval !== false &&
+        approvedEstimates[estimate.field] !== true
+    );
+
+    if (unapprovedEstimates.length > 0) {
+      setProcessingError(
+        "Please approve all estimated values before saving."
+      );
+      return;
+    }
+
+    setProcessingError("");
+
+    const saved = await onSave(config.title, {
+      ...formValues,
+      approved_estimates: approvedEstimates,
+      estimation_metadata: estimatedFields,
+      ocr_document_id: documentId,
+    });
+
+    if (saved === false) {
+      setProcessingError(
+        "The monthly bill could not be saved. Review the message on the dashboard and correct the required fields."
+      );
+    }
+  };
+  const handlePreview = async () => {
+    if (!documentId) {
+      setProcessingError(
+        "The OCR service did not return a document ID, so preview is unavailable."
+      );
+      return;
+    }
+
+    try {
+      const url = await getOCRDocumentPreview(documentId);
+      setPreviewUrl((current) => {
+        if (current) URL.revokeObjectURL(current);
+        return url;
+      });
+      setShowPreview(true);
+      setProcessingError("");
+    } catch (error) {
+      setProcessingError(error?.message || "Unable to load document preview.");
+    }
   };
 
   return (
     <section className="document-extraction-page">
-
       <div className="document-extraction-toolbar">
         <button
           type="button"
@@ -2447,7 +2664,6 @@ The values currently displayed in the form are demonstration values, not verifie
           <ArrowLeft size={17} />
           Back to Dashboard
         </button>
-
         <span>DOCUMENT PROCESSING WORKSPACE</span>
       </div>
 
@@ -2455,7 +2671,6 @@ The values currently displayed in the form are demonstration values, not verifie
         <div className="document-extraction-icon">
           <ScanLine size={27} />
         </div>
-
         <div>
           <span>SMART DOCUMENT IMPORT</span>
           <h1>Document Extraction</h1>
@@ -2468,37 +2683,54 @@ The values currently displayed in the form are demonstration values, not verifie
 
       <div className="document-source-strip">
         <FileText size={22} />
-
         <div>
-          <strong>{selectedFile?.name}</strong>
+          <strong>{selectedFile?.name || "No document selected"}</strong>
           <span>Uploaded document</span>
         </div>
-
         <span className="document-source-status">
-          Ready for processing
+          {isProcessing ? "Processing document..." : isExtracted ? "Extraction complete" : "Ready for processing"}
         </span>
       </div>
 
       <div className="document-extraction-workspace">
-
         <div className="document-extraction-controls">
-
           <div>
             <span className="extraction-step">STEP 01</span>
-            <h2>Select Data Entry Form</h2>
+            <h2>Select Facility and Data Entry Form</h2>
             <p>
-              Choose the destination form for the extracted information.
+              Choose the facility and destination form for the extracted information.
             </p>
           </div>
 
           <div className="extraction-form-selector">
-            <label htmlFor="extraction-form-type">
-              Form Type
-            </label>
+            <label htmlFor="ocr-facility">Facility</label>
+            <select
+              id="ocr-facility"
+              value={selectedFacilityId}
+              onChange={(event) => {
+                setSelectedFacilityId(event.target.value);
+                setIsExtracted(false);
+                setFormValues({});
+              }}
+              disabled={isLoadingFacilities || isProcessing}
+            >
+              <option value="">
+                {isLoadingFacilities ? "Loading facilities..." : "Select facility"}
+              </option>
+              {facilities.map((facility) => (
+                <option key={facility.facilityId} value={facility.facilityId}>
+                  {facility.facilityName || facility.name || facility.facilityId}
+                </option>
+              ))}
+            </select>
+          </div>
 
+          <div className="extraction-form-selector">
+            <label htmlFor="extraction-form-type">Form Type</label>
             <select
               id="extraction-form-type"
               value={formType}
+              disabled={isProcessing}
               onChange={(event) => {
                 setFormType(event.target.value);
                 setIsExtracted(false);
@@ -2506,11 +2738,11 @@ The values currently displayed in the form are demonstration values, not verifie
                 setShowExtractedText(false);
               }}
             >
-              {Object.keys(entryPages).map((type) => (
-                <option key={type} value={type}>
-                  {type}
-                </option>
-              ))}
+              {Object.keys(entryPages)
+                .filter((type) => ["Energy Data Entry", "Cost Data Entry"].includes(type))
+                .map((type) => (
+                  <option key={type} value={type}>{type}</option>
+                ))}
             </select>
           </div>
 
@@ -2518,55 +2750,152 @@ The values currently displayed in the form are demonstration values, not verifie
             type="button"
             className="extraction-start-button"
             onClick={handleExtractAndFill}
+            disabled={isProcessing || isLoadingFacilities || !selectedFile || !selectedFacilityId}
           >
             <ScanLine size={18} />
-            Extract & Fill Form
+            {isProcessing ? "Processing..." : "Extract & Fill Form"}
           </button>
-
         </div>
 
-        {isExtracted ? (
+        {processingError && (
+          <p className="barcode-camera-error" role="alert">
+            {processingError}
+          </p>
+        )}
 
+        {isExtracted ? (
           <form
             className="document-extraction-form"
             onSubmit={handleSave}
           >
-
             <div className="extraction-results-heading">
               <div className="document-extraction-icon">
                 <Icon size={23} />
               </div>
-
               <div>
                 <span className="extraction-step">STEP 02</span>
                 <h2>{config.title}</h2>
-                <p>
-                  Review and edit the information before saving.
-                </p>
+                <p>Review and edit the OCR results before saving.</p>
               </div>
-
               <span className="extraction-demo-status">
-                Demonstration Data
+                OCR Results
               </span>
             </div>
+            {estimatedFields.length > 0 && (
+              <div
+                className="entry-section"
+                style={{
+                  border: "1px solid #d6a84f",
+                  borderRadius: "10px",
+                  padding: "20px",
+                  marginBottom: "20px",
+                }}
+              >
+                <div className="entry-section-heading">
+                  <h2>Historical Estimation Review</h2>
+                  <span className="extraction-demo-status">
+                    Staff Approval Required
+                  </span>
+                </div>
+
+                <p>
+                  The following values were estimated using previous
+                  monthly electricity bills for this facility.
+                  Review each value before approving it.
+                </p>
+
+                {estimatedFields.map((estimate) => {
+                  const fieldMapping = {
+                    consumption_kwh: "consumption",
+                    maximum_demand_kw: "demand",
+                    historical_consumption: "historical_consumption",
+                    energy_use_intensity: "energy_use_intensity",
+                  };
+
+                  const targetField = fieldMapping[estimate.field];
+
+                  return (
+                    <div
+                      key={estimate.field}
+                      style={{
+                        padding: "15px",
+                        marginTop: "12px",
+                        border: "1px solid #ddd",
+                        borderRadius: "8px",
+                      }}
+                    >
+                      <strong>
+                        {estimate.field.replaceAll("_", " ").toUpperCase()}
+                      </strong>
+
+                      <p>
+                        Estimated value:{" "}
+                        <strong>{estimate.value}</strong>
+                      </p>
+
+                      <p>
+                        Estimation method: {estimate.method}
+                      </p>
+
+                      <p>
+                        Historical samples: {estimate.sample_count}
+                      </p>
+
+                      <p>
+                        Confidence: {estimate.confidence}
+                      </p>
+
+                      <label
+                        style={{
+                          display: "flex",
+                          alignItems: "center",
+                          gap: "8px",
+                          cursor: "pointer",
+                        }}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={
+                            approvedEstimates[estimate.field] === true
+                          }
+                          onChange={(event) => {
+                            const approved = event.target.checked;
+
+                            setApprovedEstimates((current) => ({
+                              ...current,
+                              [estimate.field]: approved,
+                            }));
+
+                            if (approved && targetField) {
+                              setFormValues((current) => ({
+                                ...current,
+                                [targetField]: String(estimate.value),
+                                [estimate.field]: estimate.value,
+                              }));
+                            }
+                          }}
+                        />
+
+                        I have reviewed and approve this estimated value.
+                      </label>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
 
             {config.sections.map((section, index) => (
-
               <section
                 className="entry-section extraction-entry-section"
                 key={section.title}
               >
-
                 <div className="entry-section-heading">
                   <span className="section-number">
                     {String(index + 1).padStart(2, "0")}
                   </span>
-
                   <h2>{section.title}</h2>
                 </div>
-
                 <div className="entry-fields-grid">
-
                   {section.fields.map((field) => (
                     <EntryField
                       key={field.name}
@@ -2575,73 +2904,91 @@ The values currently displayed in the form are demonstration values, not verifie
                       onChange={handleFieldChange}
                     />
                   ))}
-
                 </div>
-
               </section>
-
             ))}
 
             <div className="document-extraction-footer">
-
               <button
                 type="button"
                 className="view-extracted-text-button"
-                onClick={() =>
-                  setShowExtractedText((current) => !current)
-                }
+                onClick={() => setShowExtractedText((current) => !current)}
                 aria-expanded={showExtractedText}
               >
                 <FileText size={17} />
-                {showExtractedText
-                  ? "Hide Extracted Text"
-                  : "View Extracted Text"}
+                {showExtractedText ? "Hide Extracted Text" : "View Extracted Text"}
               </button>
 
-              <button
-                type="submit"
-                className="entry-save-button"
-              >
+              {documentId && (
+                <button
+                  type="button"
+                  className="view-extracted-text-button"
+                  onClick={handlePreview}
+                >
+                  <FileText size={17} />
+                  Preview Original
+                </button>
+              )}
+
+              <button type="submit" className="entry-save-button">
                 <Save size={17} />
                 Save Entry
               </button>
-
             </div>
 
             {showExtractedText && (
               <div className="extracted-text-panel">
                 <div className="extracted-text-heading">
-                  <strong>Extracted Document Text</strong>
-                  <span>English translation / OCR output</span>
+                  <strong>OCR and Translation Results</strong>
+                  <span>Original text / English translation</span>
                 </div>
-
                 <pre>{extractedText}</pre>
               </div>
             )}
 
+            {showPreview && previewUrl && (
+              <div className="extracted-text-panel">
+                <div className="extracted-text-heading">
+                  <strong>Original Uploaded Document</strong>
+                  <button
+                    type="button"
+                    className="view-extracted-text-button"
+                    onClick={() => setShowPreview(false)}
+                  >
+                    Close Preview
+                  </button>
+                </div>
+                {selectedFile?.type === "application/pdf" ? (
+                  <iframe
+                    title="Original document preview"
+                    src={previewUrl}
+                    style={{ width: "100%", minHeight: "600px", border: 0 }}
+                  />
+                ) : (
+                  <img
+                    src={previewUrl}
+                    alt="Original uploaded document"
+                    style={{ display: "block", maxWidth: "100%", maxHeight: "700px", margin: "0 auto" }}
+                  />
+                )}
+              </div>
+            )}
           </form>
-
         ) : (
-
           <div className="extraction-empty-state">
             <ScanLine size={35} />
-
-            <strong>Ready to extract your document</strong>
-
+            <strong>{isProcessing ? "Processing your document" : "Ready to extract your document"}</strong>
             <p>
-              Select the appropriate form type above and click
-              Extract & Fill Form to continue.
+              {isProcessing
+                ? "The document is being uploaded and processed by the EnergyLens OCR service."
+                : "Select a facility and form type, then click Extract & Fill Form to process your document."}
             </p>
           </div>
-
         )}
-
       </div>
-
     </section>
   );
 }
-
 
 // ========================================
 
@@ -2704,23 +3051,6 @@ const handleLogout = async () => {
   }
 };
 
-  // TEST FIRESTORE ENERGY DATA
-useEffect(() => {
-  const testEnergyData = async () => {
-    try {
-      const records = await getEnergyLensRecords("F001", 10);
-      const stats = await getEnergyLensStatistics("F001");
-
-      console.log("F001 energy records:", records);
-      console.log("F001 statistics:", stats);
-    } catch (error) {
-      console.error("Energy data test failed:", error);
-    }
-  };
-
-  testEnergyData();
-}, []);
-
   const fileInputRef = useRef(null);
 
   const [currentUser, setCurrentUser] = useState(null);
@@ -2731,10 +3061,61 @@ useEffect(() => {
   const [isProfileMenuOpen, setIsProfileMenuOpen] = useState(false);
 
   const [selectedFile, setSelectedFile] = useState(null);
-
+  // OCR facility selection
+  const [facilities, setFacilities] = useState([]);
+  const [selectedFacilityId, setSelectedFacilityId] = useState("");
+  const [isLoadingFacilities, setIsLoadingFacilities] = useState(false);
   const [isDragging, setIsDragging] = useState(false);
 
   const [notice, setNotice] = useState("");
+
+  // LOAD FACILITIES AVAILABLE TO THE SIGNED-IN USER
+  useEffect(() => {
+    let isMounted = true;
+
+    const loadFacilities = async () => {
+      if (!currentUser) {
+        setFacilities([]);
+        setSelectedFacilityId("");
+        return;
+      }
+
+      setIsLoadingFacilities(true);
+
+      try {
+        let result = [];
+
+        if (["manager", "analyst"].includes(currentUser.role)) {
+          result = await getAllFacilities();
+        } else if (currentUser.role === "staff") {
+          result = await getUserFacilities(currentUser.facilityIds || []);
+        }
+
+        if (isMounted) {
+          setFacilities(result);
+          setSelectedFacilityId(
+            result.length === 1 ? result[0].facilityId : ""
+          );
+        }
+      } catch (error) {
+        console.error("Facility loading failed:", error);
+        if (isMounted) {
+          setNotice("Unable to load available facilities.");
+        }
+      } finally {
+        if (isMounted) {
+          setIsLoadingFacilities(false);
+        }
+      }
+    };
+
+    loadFacilities();
+
+    return () => {
+      isMounted = false;
+    };
+  }, [currentUser]);
+
   // RESTORE FIREBASE AUTHENTICATION SESSION
 useEffect(() => {
   let isMounted = true;
@@ -2993,38 +3374,89 @@ useEffect(() => {
 
   // ========================================
 
-  const handleSaveEntry = (title, values) => {
+  const handleSaveEntry = async (title, values) => {
+    try {
+      // Monthly electricity bills use the real Firestore workflow.
+      if (
+        title === "Cost Data Entry" &&
+        values.cost_category === "Electricity"
+      ) {
+        const selectedFacility =
+          facilities.find((facility) =>
+            facility.facilityId === selectedFacilityId
+          ) ||
+          facilities.find((facility) =>
+            String(facility.facilityName || facility.name || "")
+              .trim()
+              .toLowerCase() === String(values.facility || "").trim().toLowerCase()
+          );
 
-    const newRecord = {
+        if (!selectedFacility?.facilityId) {
+          throw new Error(
+            "Select a valid facility before saving the monthly electricity bill."
+          );
+        }
 
-      id: Date.now(),
+        const result = await createMonthlyBillRecords(
+          {
+            facility_id: selectedFacility.facilityId,
+            billing_frequency: "monthly",
+            billing_start: values.billing_start,
+            billing_end: values.billing_end,
+            electricity_consumption_kwh: values.consumption,
+            peak_demand_kw: values.demand,
+            energy_use_intensity: values.energy_use_intensity,
+            historical_consumption: values.historical_consumption,
+            electricity_cost:
+              values.total_amount !== "" &&
+              values.total_amount !== undefined
+                ? values.total_amount
+                : values.amount,
+            amount: values.amount,
+            tax_amount: values.tax_amount,
+            total_amount: values.total_amount,
+            currency: values.currency,
+            invoice_reference: values.invoice_reference,
+            remarks: values.remarks,
+            approved_estimates: values.approved_estimates || {},
+            estimation_metadata: values.estimation_metadata || [],
+            ocr_document_id: values.ocr_document_id || "",
+          },
+          currentUser
+        );
 
-      ...values,
+        setNotice(
+          `Monthly electricity bill saved to Firestore. Energy ID: ${result.energy_id}; Cost ID: ${result.cost_id}.`
+        );
+        setActivePage("Home");
+        setActiveNav("Home");
+        return true;
+      }
 
-      savedAt: new Date().toLocaleString(),
+      // Preserve the existing demo behaviour for other entry categories.
+      const newRecord = {
+        id: Date.now(),
+        ...values,
+        savedAt: new Date().toLocaleString(),
+      };
 
-    };
+      setSavedRecords((current) => ({
+        ...current,
+        [title]: [
+          ...(current[title] || []),
+          newRecord,
+        ],
+      }));
 
-    setSavedRecords((current) => ({
-
-      ...current,
-
-      [title]: [
-
-        ...(current[title] || []),
-
-        newRecord,
-
-      ],
-
-    }));
-
-    setNotice(
-
-      `${title} saved in this demo session. Firebase is not connected yet.`
-
-    );
-
+      setNotice(
+        `${title} saved in this demo session. This category is not yet connected to Firestore.`
+      );
+      return true;
+    } catch (error) {
+      console.error("Unable to save EnergyLens entry:", error);
+      setNotice(error?.message || "Unable to save the record.");
+      return false;
+    }
   };
 
   // ========================================
@@ -3538,6 +3970,11 @@ if (currentUser.role === "stakeholder") {
 
           <DocumentExtractionPage
             selectedFile={selectedFile}
+            currentUser={currentUser}
+            facilities={facilities}
+            selectedFacilityId={selectedFacilityId}
+            setSelectedFacilityId={setSelectedFacilityId}
+            isLoadingFacilities={isLoadingFacilities}
             onBack={handleBackHome}
             onSave={handleSaveEntry}
           />

@@ -1,6 +1,12 @@
 
 import { db, auth, storage } from "./config";
-import { collection, getDocs } from "firebase/firestore";
+
+import {
+  collection,
+  getDocs,
+  query,
+  limit,
+} from "firebase/firestore";
 
 export async function testFirebaseConnection() {
   console.log("Firebase project:", db.app.options.projectId);
@@ -9,8 +15,16 @@ export async function testFirebaseConnection() {
   console.log("Storage initialized:", !!storage);
 
   try {
-    await getDocs(collection(db, "facilities"));
+    // Read at most one facility instead of the entire collection.
+    await getDocs(
+      query(
+        collection(db, "facilities"),
+        limit(1)
+      )
+    );
+
     console.log("Firestore connection successful!");
+
     return true;
   } catch (error) {
     console.error("Firestore test failed:", error.message);
