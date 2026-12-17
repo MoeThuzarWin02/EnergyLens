@@ -159,44 +159,27 @@ function normalizeStatistics(item) {
   };
 }
 
+
 // GET ALL STATISTICS FOR A FACILITY
 export async function getConsumptionStatistics(facilityId) {
   if (!facilityId) {
     throw new Error("Facility ID is required.");
   }
 
-  // Read both field formats for backward compatibility.
-  const [newSnapshot, oldSnapshot] = await Promise.all([
-    getDocs(
-      query(
-        statisticsRef,
-        where("facility_id", "==", facilityId)
-      )
-    ),
-
-    getDocs(
-      query(
-        statisticsRef,
-        where("facilityId", "==", facilityId)
-      )
-    ),
-  ]);
-
-  // Avoid duplicate documents.
-  const documents = new Map();
-
-  [...newSnapshot.docs, ...oldSnapshot.docs].forEach(
-    (item) => {
-      documents.set(item.id, item);
-    }
+  const snapshot = await getDocs(
+    query(
+      statisticsRef,
+      where("facility_id", "==", facilityId)
+    )
   );
 
-  return Array.from(documents.values())
+  return snapshot.docs
     .map(normalizeStatistics)
     .sort((a, b) =>
       b.period.localeCompare(a.period)
     );
 }
+
 
 // GET STATISTICS BY ID
 export async function getConsumptionStatisticsById(logId) {

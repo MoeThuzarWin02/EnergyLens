@@ -220,7 +220,22 @@ def make_cost_docs(db, data_dir):
     df = read_csv(data_dir, "facility_monthly_tariff_costs.csv")
     for row in df.to_dict("records"):
         fid, month = str(row["facility_id"]), str(row["month"])
-        docid = f"COST_{fid}_{month.replace('-', '')}"
+        voltage_key = re.sub(
+            r"[^a-zA-Z0-9]+",
+            "_",
+            str(row.get("voltage_level", "")).strip()
+        ).strip("_").upper()
+
+        tariff_key = re.sub(
+            r"[^a-zA-Z0-9]+",
+            "_",
+            str(row.get("tariff_type", "")).strip()
+        ).strip("_").upper()
+
+        docid = (
+            f"COST_{fid}_{month.replace('-', '')}"
+            f"_{voltage_key}_{tariff_key}"
+        )
         energy = safe_num(row.get("monthly_energy_kwh"))
         cost = safe_num(row.get("total_electricity_cost_rm"))
         payload = clean({
@@ -245,11 +260,67 @@ def make_cost_docs(db, data_dir):
         yield db.collection("cost_data").document(docid), payload
 
 
+
+
 def make_tariff_docs(db, data_dir):
     df = read_csv(data_dir, "facility_monthly_tariff_costs.csv")
+
     for row in df.to_dict("records"):
-        fid, month = str(row["facility_id"]), str(row["month"])
-        docid = f"TARIFF_{fid}_{month.replace('-', '')}"
+        fid = str(row["facility_id"])
+        month = str(row["month"])
+
+        # Normalize voltage level
+        voltage_key = re.sub(
+            r"[^a-zA-Z0-9]+",
+            "_",
+            str(row.get("voltage_level", "")).strip()
+        ).strip("_").upper()
+
+        # Normalize tariff type
+        tariff_key = re.sub(
+            r"[^a-zA-Z0-9]+",
+            "_",
+            str(row.get("tariff_type", "")).strip()
+        ).strip("_").upper()
+
+        # Generate unique document ID
+        docid = (
+            f"TARIFF_{fid}_{month.replace('-', '')}"
+            f"_{voltage_key}_{tariff_key}"
+        )
+
+        energy = safe_num(row.get("monthly_energy_kwh"))
+        charge = safe_num(row.get("energy_charge_rm"))
+
+        payload = clean({
+            "tariff_id": docid,
+            "facility_id": fid,
+            "facilityRef": db.collection("facilities").document(fid),
+            "effective_date": parse_dt(row.get("effective_date")),
+            "expiry_date": parse_dt(row.get("expiry_date")),
+            "month": month,
+            "tariff_type": row.get("tariff_type"),
+            "voltage_level": row.get("voltage_level"),
+            "energy_charge_rm": charge,
+            "capacity_charge_rm": safe_num(row.get("capacity_charge_rm")),
+            "network_charge_rm": safe_num(row.get("network_charge_rm")),
+            "retail_charge_rm": safe_num(row.get("retail_charge_rm")),
+            "effective_energy_rate_rm_per_kwh": (
+                charge / energy
+                if charge is not None and energy
+                else None
+            ),
+            "demand_method": row.get("demand_method"),
+            "network_method": row.get("network_method"),
+            "data_type": row.get("data_type"),
+            "dataOrigin": "ENERGYLENS_SYNTHETIC_MASTER",
+            "sourceFile": "facility_monthly_tariff_costs.csv",
+        })
+
+        docid = (
+            f"TARIFF_{fid}_{month.replace('-', '')}"
+            f"_{voltage_key}_{tariff_key}"
+)
         energy = safe_num(row.get("monthly_energy_kwh"))
         charge = safe_num(row.get("energy_charge_rm"))
         payload = clean({

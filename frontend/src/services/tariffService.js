@@ -19,7 +19,7 @@ import { COLLECTIONS } from "../constants/collections";
 
 const tariffRef = collection(
   db,
-  COLLECTIONS.TARIFFS
+  COLLECTIONS.TARIFF_DATA
 );
 
 // EnergyLens permission policy
@@ -148,7 +148,7 @@ export async function getTariffById(tariffId) {
 
   const tariffDocRef = doc(
     db,
-    COLLECTIONS.TARIFFS,
+    COLLECTIONS.TARIFF_DATA,
     tariffId
   );
 
@@ -210,7 +210,7 @@ export async function updateTariff(
 
   const tariffDocRef = doc(
     db,
-    COLLECTIONS.TARIFFS,
+    COLLECTIONS.TARIFF_DATA,
     tariffId
   );
 
@@ -241,7 +241,7 @@ export async function deleteTariff(
 
   const tariffDocRef = doc(
     db,
-    COLLECTIONS.TARIFFS,
+    COLLECTIONS.TARIFF_DATA,
     tariffId
   );
 

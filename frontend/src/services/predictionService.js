@@ -9,26 +9,55 @@ import {
   deleteDoc,
   query,
   where,
-  orderBy,
   serverTimestamp,
   Timestamp,
 } from "firebase/firestore";
 
 import { db } from "../firebase/firestore";
 import { COLLECTIONS } from "../constants/collections";
+import {
+  ROLES,
+  ROLE_PERMISSIONS,
+} from "../constants/roles";
 
 const predictionRef = collection(
   db,
   COLLECTIONS.ENERGY_PREDICTION
 );
 
-// Manager has full control.
-// Analyst, Staff and Stakeholder have read access only.
-const isManager = (user) =>
-  user?.role === "manager";
+// -------------------------------------
+// ROLE PERMISSIONS
+// -------------------------------------
+
+const hasPermission = (user, permission) =>
+  ROLE_PERMISSIONS[user?.role]?.[permission] === true;
+
+function normaliseFacilityId(value) {
+  if (value === null || value === undefined) {
+    return "";
+  }
+
+  return String(value).trim();
+}
+
+function sortPredictionsNewestFirst(predictions) {
+  return [...predictions].sort(
+    (a, b) =>
+      getTimestampMillis(b.prediction_date) -
+      getTimestampMillis(a.prediction_date)
+  );
+}
+
+// -------------------------------------
+// VALIDATION
+// -------------------------------------
 
 function validatePredictionData(data) {
-  if (!data.facility_id) {
+  if (!data || typeof data !== "object") {
+    throw new Error("Prediction data is required.");
+  }
+
+  if (!normaliseFacilityId(data.facility_id)) {
     throw new Error("Facility ID is required.");
   }
 
@@ -64,9 +93,15 @@ function validatePredictionData(data) {
     data.prediction_error !== "" &&
     !Number.isFinite(Number(data.prediction_error))
   ) {
-    throw new Error("Prediction error must be a valid number.");
+    throw new Error(
+      "Prediction error must be a valid number."
+    );
   }
 }
+
+// -------------------------------------
+// TIMESTAMP CONVERSION
+// -------------------------------------
 
 function convertTimestamp(value) {
   if (value instanceof Timestamp) {
@@ -83,6 +118,26 @@ function convertTimestamp(value) {
   return Timestamp.fromDate(date);
 }
 
+function getTimestampMillis(value) {
+  if (value instanceof Timestamp) {
+    return value.toMillis();
+  }
+
+  if (value instanceof Date) {
+    return value.getTime();
+  }
+
+  const date = new Date(value);
+
+  return Number.isNaN(date.getTime())
+    ? 0
+    : date.getTime();
+}
+
+// -------------------------------------
+// FACILITY VALIDATION
+// -------------------------------------
+
 async function validateFacility(facilityId) {
   const facilityRef = doc(
     db,
@@ -97,6 +152,10 @@ async function validateFacility(facilityId) {
   }
 }
 
+// -------------------------------------
+// PREPARE PREDICTION DATA
+// -------------------------------------
+
 function preparePredictionData(data) {
   validatePredictionData(data);
 
@@ -104,46 +163,63 @@ function preparePredictionData(data) {
     prediction_date: convertTimestamp(
       data.prediction_date
     ),
+
     predicted_energy_kwh: Number(
       data.predicted_energy_kwh
     ),
+
     actual_energy_kwh:
       data.actual_energy_kwh === null ||
       data.actual_energy_kwh === undefined ||
       data.actual_energy_kwh === ""
         ? null
         : Number(data.actual_energy_kwh),
+
     prediction_error:
       data.prediction_error === null ||
       data.prediction_error === undefined ||
       data.prediction_error === ""
         ? null
         : Number(data.prediction_error),
-    facility_id: data.facility_id,
+
+    facility_id: normaliseFacilityId(data.facility_id),
   };
 }
 
-// Get predictions for a facility
+// -------------------------------------
+// GET PREDICTIONS FOR ONE FACILITY
+// -------------------------------------
+
 export async function getPredictions(facilityId) {
-  if (!facilityId) {
+  const normalizedFacilityId =
+    normaliseFacilityId(facilityId);
+
+  if (!normalizedFacilityId) {
     throw new Error("Facility ID is required.");
   }
 
+  // Filter by facility only.
+  // Sort locally to avoid requiring a composite Firestore index.
+
   const q = query(
     predictionRef,
-    where("facility_id", "==", facilityId),
-    orderBy("prediction_date", "desc")
+    where("facility_id", "==", normalizedFacilityId)
   );
 
   const snapshot = await getDocs(q);
 
-  return snapshot.docs.map((item) => ({
-    prediction_id: item.id,
+  const predictions = snapshot.docs.map((item) => ({
     ...item.data(),
+    prediction_id: item.id,
   }));
+
+  return sortPredictionsNewestFirst(predictions);
 }
 
-// Get one prediction
+// -------------------------------------
+// GET ONE PREDICTION
+// -------------------------------------
+
 export async function getPredictionById(predictionId) {
   if (!predictionId) {
     throw new Error("Prediction ID is required.");
@@ -167,18 +243,129 @@ export async function getPredictionById(predictionId) {
   };
 }
 
-// Create prediction
-// Manager only
-export async function createPrediction(data, currentUser) {
-  if (!isManager(currentUser)) {
+// -------------------------------------
+// GET ACCESSIBLE FACILITY IDS
+// -------------------------------------
+
+async function getAccessibleFacilityIds(currentUser) {
+  if (!currentUser?.uid) {
+    throw new Error("User authentication is required.");
+  }
+
+  if (!ROLE_PERMISSIONS[currentUser.role]?.view) {
     throw new Error(
-      "Only Managers can create prediction records."
+      "You do not have permission to view predictions."
+    );
+  }
+
+  // Manager: access all facilities.
+  if (currentUser.role === ROLES.MANAGER) {
+    return null;
+  }
+
+  // Analyst: access all active facilities.
+  if (currentUser.role === ROLES.ANALYST) {
+    const q = query(
+      collection(db, COLLECTIONS.FACILITIES),
+      where("active", "==", true)
+    );
+
+    const snapshot = await getDocs(q);
+
+    return [
+      ...new Set(
+        snapshot.docs
+          .map((item) =>
+            normaliseFacilityId(item.id)
+          )
+          .filter(Boolean)
+      ),
+    ];
+  }
+
+  // Staff and Stakeholder: assigned facilities only.
+  if (
+    currentUser.role === ROLES.STAFF ||
+    currentUser.role === ROLES.STAKEHOLDER
+  ) {
+    let facilityIds = currentUser.facilityIds;
+
+    if (!Array.isArray(facilityIds)) {
+      const userRef = doc(
+        db,
+        COLLECTIONS.USERS,
+        currentUser.uid
+      );
+
+      const userSnapshot = await getDoc(userRef);
+
+      facilityIds = userSnapshot.exists()
+        ? userSnapshot.data().facilityIds || []
+        : [];
+    }
+
+    return [
+      ...new Set(
+        (Array.isArray(facilityIds) ? facilityIds : [])
+          .map(normaliseFacilityId)
+          .filter(Boolean)
+      ),
+    ];
+  }
+
+  throw new Error("Invalid user role.");
+}
+
+// -------------------------------------
+// CHECK FACILITY ACCESS
+// -------------------------------------
+
+async function validateFacilityAccess(
+  currentUser,
+  facilityId
+) {
+  const facilityIds =
+    await getAccessibleFacilityIds(currentUser);
+
+  // Manager can access every facility.
+  if (facilityIds === null) {
+    return;
+  }
+
+  const normalizedFacilityId =
+    normaliseFacilityId(facilityId);
+
+  if (!facilityIds.includes(normalizedFacilityId)) {
+    throw new Error(
+      "You do not have access to this facility."
+    );
+  }
+}
+
+// -------------------------------------
+// CREATE PREDICTION
+// Manager and Staff
+// -------------------------------------
+
+export async function createPrediction(data, currentUser) {
+  if (!currentUser?.uid) {
+    throw new Error("User authentication is required.");
+  }
+
+  if (!hasPermission(currentUser, "create")) {
+    throw new Error(
+      "You do not have permission to create prediction records."
     );
   }
 
   const predictionData = preparePredictionData(data);
 
   await validateFacility(predictionData.facility_id);
+
+  await validateFacilityAccess(
+    currentUser,
+    predictionData.facility_id
+  );
 
   const result = await addDoc(predictionRef, {
     ...predictionData,
@@ -190,16 +377,23 @@ export async function createPrediction(data, currentUser) {
   return result.id;
 }
 
-// Update prediction
-// Manager only
+// -------------------------------------
+// UPDATE PREDICTION
+// Manager and Staff
+// -------------------------------------
+
 export async function updatePrediction(
   predictionId,
   data,
   currentUser
 ) {
-  if (!isManager(currentUser)) {
+  if (!currentUser?.uid) {
+    throw new Error("User authentication is required.");
+  }
+
+  if (!hasPermission(currentUser, "update")) {
     throw new Error(
-      "Only Managers can update prediction records."
+      "You do not have permission to update prediction records."
     );
   }
 
@@ -210,6 +404,11 @@ export async function updatePrediction(
   const predictionData = preparePredictionData(data);
 
   await validateFacility(predictionData.facility_id);
+
+  await validateFacilityAccess(
+    currentUser,
+    predictionData.facility_id
+  );
 
   const predictionDocRef = doc(
     db,
@@ -226,15 +425,22 @@ export async function updatePrediction(
   return true;
 }
 
-// Delete prediction
+// -------------------------------------
+// DELETE PREDICTION
 // Manager only
+// -------------------------------------
+
 export async function deletePrediction(
   predictionId,
   currentUser
 ) {
-  if (!isManager(currentUser)) {
+  if (!currentUser?.uid) {
+    throw new Error("User authentication is required.");
+  }
+
+  if (!hasPermission(currentUser, "delete")) {
     throw new Error(
-      "Only Managers can delete prediction records."
+      "You do not have permission to delete prediction records."
     );
   }
 
@@ -253,18 +459,63 @@ export async function deletePrediction(
   return true;
 }
 
-// Get predictions across all facilities
-// Analyst read-only dashboard
-export async function getAllPredictions() {
-  const q = query(
-    predictionRef,
-    orderBy("prediction_date", "desc")
+// -------------------------------------
+// GET ALL ACCESSIBLE PREDICTIONS
+// -------------------------------------
+
+export async function getAllPredictions(currentUser) {
+  const facilityIds =
+    await getAccessibleFacilityIds(currentUser);
+
+  // Manager: retrieve every prediction document.
+  if (facilityIds === null) {
+    const snapshot = await getDocs(predictionRef);
+
+    const predictions = snapshot.docs.map((item) => ({
+      ...item.data(),
+      prediction_id: item.id,
+    }));
+
+    return sortPredictionsNewestFirst(predictions);
+  }
+
+  // Analyst: all active facilities.
+  // Staff and Stakeholder: assigned facilities only.
+
+  const uniqueIds = [
+    ...new Set(
+      (Array.isArray(facilityIds) ? facilityIds : [])
+        .map(normaliseFacilityId)
+        .filter(Boolean)
+    ),
+  ];
+
+  if (uniqueIds.length === 0) {
+    return [];
+  }
+
+  // Retrieve predictions independently for each accessible facility.
+  // If any query fails, report the error instead of returning
+  // an incomplete result as though it were complete.
+
+  const results = await Promise.all(
+    uniqueIds.map(async (facilityId) => {
+      try {
+        return await getPredictions(facilityId);
+      } catch (error) {
+        console.error(
+          `Failed to retrieve predictions for facility ${facilityId}:`,
+          error
+        );
+
+        throw new Error(
+          `Could not retrieve predictions for facility ${facilityId}: ${
+            error?.message || "Unknown Firestore error"
+          }`
+        );
+      }
+    })
   );
 
-  const snapshot = await getDocs(q);
-
-  return snapshot.docs.map((item) => ({
-    prediction_id: item.id,
-    ...item.data(),
-  }));
+  return sortPredictionsNewestFirst(results.flat());
 }
