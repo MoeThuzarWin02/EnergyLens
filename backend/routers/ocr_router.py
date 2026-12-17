@@ -148,6 +148,100 @@ def ocr_health():
     }
 
 
+@router.post("/extract")
+def extract_ocr_document(
+    file: UploadFile = File(...),
+    facility_id: str = Form(...),
+    facility_name: str = Form(""),
+    user=Depends(require_ocr_permission("upload")),
+):
+    """
+    Extract document information without saving OCR metadata
+    or requiring a Firestore facility lookup.
+    """
+
+    filename = Path(file.filename or "").name
+
+    if not filename or filename in {".", ".."}:
+        raise HTTPException(
+            status_code=400,
+            detail="A valid filename is required."
+        )
+
+    facility_id = facility_id.strip()
+
+    if not facility_id:
+        raise HTTPException(
+            status_code=400,
+            detail="Facility ID is required."
+        )
+
+    file_bytes = file.file.read(MAX_FILE_SIZE + 1)
+
+    if not file_bytes:
+        raise HTTPException(
+            status_code=400,
+            detail="Uploaded document is empty."
+        )
+
+    if len(file_bytes) > MAX_FILE_SIZE:
+        raise HTTPException(
+            status_code=413,
+            detail="Maximum upload size is 8 MB."
+        )
+
+    content_type = validate_document(file_bytes, filename)
+
+    # Use the facility name supplied by the authenticated
+    # frontend session. No Firestore facility lookup.
+    try:
+        result = process_document(
+            file_bytes=file_bytes,
+            filename=filename,
+            facility_id=None,
+            facility_data=None,
+        )
+
+    except ValueError as error:
+        raise HTTPException(
+            status_code=400,
+            detail=str(error)
+        )
+
+    except Exception:
+        raise HTTPException(
+            status_code=422,
+            detail=(
+                "Document processing failed. "
+                "Check OCR engine and translation."
+            )
+        )
+
+    original_text = result["original_text"]
+    translated_text = result["translated_text"]
+
+    if (
+        len(original_text) > MAX_EXTRACTED_TEXT
+        or len(translated_text) > MAX_EXTRACTED_TEXT
+    ):
+        raise HTTPException(
+            status_code=413,
+            detail="Extracted text exceeds the storage limit."
+        )
+
+    return {
+        "success": True,
+        "message": "Document extracted successfully.",
+        "documentId": None,
+        "fileName": filename,
+        "facilityId": facility_id,
+        "facilityName": facility_name.strip(),
+        "contentType": content_type,
+        "storageProvider": "none",
+        "status": "extracted_not_saved",
+        "ocr": result,
+    }
+
 @router.post("/upload", status_code=status.HTTP_201_CREATED)
 def upload_ocr_document(
     file: UploadFile = File(...),

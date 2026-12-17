@@ -2454,22 +2454,41 @@ function DocumentExtractionPage({
     setFormValues({});
 
     try {
+      // The backend exposes POST /api/ocr/upload.
+      // uploadOCRDocument returns { ..., documentId, ocr: { ... } }.
       const result = await uploadOCRDocument(
         selectedFile,
         selectedFacilityId,
         selectedFacility?.facilityName || selectedFacility?.name || ""
       );
 
-      // Read the actual FastAPI response structure
+      // Read the actual FastAPI response structure.
       const ocrResult = result?.ocr || {};
 
       const extractedFields =
         ocrResult?.extracted_fields || {};
+      
+      console.log(
+        "ENERGYLENS OCR EXTRACTED FIELDS:",
+        extractedFields
+      );
+
+      console.log("PEAK:", extractedFields.peak_consumption_kwh);
+      console.log("OFF-PEAK:", extractedFields.off_peak_consumption_kwh);
+      console.log("TOTAL:", extractedFields.consumption_kwh);
 
       // Historical estimation returned by backend
       const estimation =
         ocrResult?.historical_estimation || {};
 
+      // DEBUG: Inspect OCR results
+      console.log("OCR EXTRACTED FIELDS:", extractedFields);
+
+      console.log("OCR HISTORICAL ESTIMATION:", estimation);
+
+      console.log("OCR ORIGINAL TEXT:", ocrResult?.original_text);
+
+      // Continue existing functionality
       setHistoricalEstimation(estimation);
 
       setEstimatedFields(
@@ -2477,6 +2496,7 @@ function DocumentExtractionPage({
       );
 
       setApprovedEstimates({});
+
 
       const originalText =
         ocrResult?.original_text || "";
@@ -2503,42 +2523,101 @@ function DocumentExtractionPage({
         extractedFields.billing_period
       );
 
+      const peakConsumption =
+        extractedFields.peak_consumption_kwh;
+
+      const offPeakConsumption =
+        extractedFields.off_peak_consumption_kwh;
+
+      const totalConsumption =
+        extractedFields.consumption_kwh ??
+        (
+          peakConsumption != null && offPeakConsumption != null
+            ? Number(peakConsumption) + Number(offPeakConsumption)
+            : peakConsumption ?? offPeakConsumption
+        );
+
+      const currentCharge =
+        extractedFields.current_charge_myr;
+
       const extractedValues = {
         facility: facilityName,
+
         meter_number: extractedFields.meter_number ?? "",
+
         billing_start: billingDates.start,
         billing_end: billingDates.end,
+
+        // Total peak + off-peak consumption
         consumption:
-          extractedFields.consumption_kwh != null
-            ? String(extractedFields.consumption_kwh)
+          totalConsumption != null
+            ? String(totalConsumption)
             : "",
-        consumption_unit: extractedFields.consumption_kwh != null ? "kWh" : "",
+
+        consumption_unit:
+          totalConsumption != null ? "kWh" : "",
+
+        peak_consumption:
+          peakConsumption != null
+            ? String(peakConsumption)
+            : "",
+
+        off_peak_consumption:
+          offPeakConsumption != null
+            ? String(offPeakConsumption)
+            : "",
+
         demand:
           extractedFields.maximum_demand_kw != null
             ? String(extractedFields.maximum_demand_kw)
             : "",
-        demand_unit: extractedFields.maximum_demand_kw != null ? "kW" : "",
+
+        demand_unit:
+          extractedFields.maximum_demand_kw != null
+            ? "kW"
+            : "",
+
         historical_consumption: "",
         energy_use_intensity: "",
+
         energy_source: "Electricity",
         cost_category: "Electricity",
         currency: "MYR (RM)",
+
+        // Current charge, not subtotal
         amount:
-          extractedFields.bill_amount_myr != null
-            ? String(extractedFields.bill_amount_myr)
+          currentCharge != null
+            ? String(currentCharge)
             : "",
+
         total_amount:
-          extractedFields.bill_amount_myr != null
-            ? String(extractedFields.bill_amount_myr)
+          currentCharge != null
+            ? String(currentCharge)
             : "",
-        tax_amount: extractedFields.tax_amount_myr != null
-          ? String(extractedFields.tax_amount_myr)
-          : "",
-        invoice_reference: extractedFields.invoice_reference ?? "",
+
+        // Only populate when explicitly extracted
+        tax_amount:
+          extractedFields.tax_amount_myr != null
+            ? String(extractedFields.tax_amount_myr)
+            : "",
+
+        invoice_reference:
+          extractedFields.invoice_reference ?? "",
+
         remarks: extractedFields.billing_period
           ? `Billing period: ${extractedFields.billing_period}`
           : "",
       };
+      console.log("FINAL PEAK VALUE:", extractedValues.peak_consumption);
+      console.log("FINAL OFF-PEAK VALUE:", extractedValues.off_peak_consumption);
+
+      console.log(
+        "CONFIG FIELD NAMES:",
+        config.sections.flatMap(section =>
+          section.fields.map(field => field.name)
+        )
+      );
+
 
       setFormValues({
         ...emptyValues,
@@ -2738,11 +2817,11 @@ function DocumentExtractionPage({
                 setShowExtractedText(false);
               }}
             >
-              {Object.keys(entryPages)
-                .filter((type) => ["Energy Data Entry", "Cost Data Entry"].includes(type))
-                .map((type) => (
-                  <option key={type} value={type}>{type}</option>
-                ))}
+              {Object.keys(entryPages).map((type) => (
+                <option key={type} value={type}>
+                  {type}
+                </option>
+              ))}
             </select>
           </div>
 
@@ -3834,7 +3913,7 @@ if (currentUser.role === "stakeholder") {
 
                   <p className="upload-hint">
 
-                    PDF, JPG, JPEG and PNG Â· Maximum 20 MB
+                    PDF, JPG, JPEG and PNG · Maximum 8 MB
 
                   </p>
 

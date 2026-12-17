@@ -6,9 +6,6 @@ import {
   getDocs,
   addDoc,
   updateDoc,
-  query,
-  where,
-  orderBy,
   serverTimestamp,
 } from "firebase/firestore";
 
@@ -45,30 +42,71 @@ function validateFacility(data) {
 
 
 // ==========================================
+// NORMALIZE FACILITY DATA
+// ==========================================
+
+function normalizeFacility(snapshot) {
+  const data = snapshot.data();
+
+  return {
+    ...data,
+    facilityId: snapshot.id,
+
+    facilityName:
+      data.facilityName ||
+      data.name ||
+      "Unnamed Facility",
+
+    facilityType:
+      data.facilityType ||
+      data.type ||
+      "Other",
+
+    location:
+      data.location || "",
+
+    facilitySize:
+      Number(data.facilitySize || data.size || 0),
+
+    // Legacy facilities without an active field
+    // remain available unless explicitly archived.
+    active: data.active !== false,
+  };
+}
+
+
+// ==========================================
 // GET ALL ACTIVE FACILITIES
 // Manager and Analyst
 // ==========================================
 
-// Get all active facilities
-
 export async function getAllFacilities() {
   try {
-    const q = query(
-      facilitiesRef,
-      where("active", "==", true),
-      orderBy("facilityName", "asc")
-    );
+    // Retrieve the complete facility collection.
+    // Avoid filtering on active in Firestore because
+    // older facility documents may not contain that field.
 
-    const snapshot = await getDocs(q);
+    const snapshot = await getDocs(facilitiesRef);
 
-    return snapshot.docs.map((item) => ({
-      ...item.data(),
-      facilityId: item.id,
-      active: item.data().active === true,
-    }));
+    const facilities = snapshot.docs
+      .map(normalizeFacility)
+
+      // Exclude explicitly archived facilities.
+      .filter((facility) => facility.active === true)
+
+      // Sort locally to avoid unnecessary Firestore indexes.
+      .sort((a, b) =>
+        a.facilityName.localeCompare(b.facilityName)
+      );
+
+    return facilities;
+
   } catch (error) {
     console.error("Get all facilities error:", error);
-    throw error;
+
+    throw new Error(
+      error.message || "Unable to load facilities."
+    );
   }
 }
 
@@ -83,15 +121,38 @@ export async function getUserFacilities(facilityIds = []) {
     throw new Error("Facility IDs must be an array.");
   }
 
-  const uniqueIds = [...new Set(facilityIds)];
+  try {
+    const uniqueIds = [
+      ...new Set(
+        facilityIds.filter(
+          (id) => typeof id === "string" && id.trim() !== ""
+        )
+      ),
+    ];
 
-  const results = await Promise.all(
-    uniqueIds.map((id) => getFacilityById(id))
-  );
+    if (uniqueIds.length === 0) {
+      return [];
+    }
 
-  return results.filter(
-    (facility) => facility && facility.active === true
-  );
+    const results = await Promise.all(
+      uniqueIds.map((id) => getFacilityById(id))
+    );
+
+    return results
+      .filter(
+        (facility) => facility && facility.active === true
+      )
+      .sort((a, b) =>
+        a.facilityName.localeCompare(b.facilityName)
+      );
+
+  } catch (error) {
+    console.error("Get user facilities error:", error);
+
+    throw new Error(
+      error.message || "Unable to load assigned facilities."
+    );
+  }
 }
 
 
@@ -116,13 +177,7 @@ export async function getFacilityById(facilityId) {
     return null;
   }
 
-  const data = snapshot.data();
-
-  return {
-    facilityId: snapshot.id,
-    ...data,
-    active: data.active === true,
-  };
+  return normalizeFacility(snapshot);
 }
 
 
@@ -132,7 +187,9 @@ export async function getFacilityById(facilityId) {
 // ==========================================
 
 export async function createFacility(data, currentUser) {
-  if (currentUser?.role !== "manager") {
+  if (
+    String(currentUser?.role || "").toLowerCase() !== "manager"
+  ) {
     throw new Error(
       "Only Managers can create facilities."
     );
@@ -172,7 +229,9 @@ export async function updateFacility(
   data,
   currentUser
 ) {
-  if (currentUser?.role !== "manager") {
+  if (
+    String(currentUser?.role || "").toLowerCase() !== "manager"
+  ) {
     throw new Error(
       "Only Managers can update facilities."
     );
@@ -211,7 +270,9 @@ export async function archiveFacility(
   facilityId,
   currentUser
 ) {
-  if (currentUser?.role !== "manager") {
+  if (
+    String(currentUser?.role || "").toLowerCase() !== "manager"
+  ) {
     throw new Error(
       "Only Managers can archive facilities."
     );
@@ -243,22 +304,27 @@ export async function archiveFacility(
 // ==========================================
 
 export async function getEnergyLensFacilities() {
-  const q = query(
-    facilitiesRef,
-    where(
-      "dataOrigin",
-      "==",
-      "ENERGYLENS_SYNTHETIC_MASTER"
-    ),
-    where("active", "==", true),
-    orderBy("facilityName", "asc")
-  );
+  try {
+    const snapshot = await getDocs(facilitiesRef);
 
-  const snapshot = await getDocs(q);
+    return snapshot.docs
+      .map(normalizeFacility)
+      .filter(
+        (facility) =>
+          facility.active === true &&
+          facility.dataOrigin ===
+            "ENERGYLENS_SYNTHETIC_MASTER"
+      )
+      .sort((a, b) =>
+        a.facilityName.localeCompare(b.facilityName)
+      );
 
-  return snapshot.docs.map((item) => ({
-    facilityId: item.id,
-    ...item.data(),
-    active: true,
-  }));
+  } catch (error) {
+    console.error(
+      "Get EnergyLens facilities error:",
+      error
+    );
+
+    throw error;
+  }
 }
