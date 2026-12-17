@@ -49,7 +49,13 @@ import {
   getConsumptionStatistics,
 } from "./services/consumptionStatisticsService";
 import { getAllPredictions } from "./services/predictionService";
-import { getPredictions } from "./services/predictionService";
+import {
+  calculateTOPSIS,
+  getGeneralTariffRecords,
+} from "./services/topsisService";
+import { calculateEPI } from "./services/epiService";
+import RatingBadge from "./components/RatingBadge";
+
 
 // -------------------------------------
 // Replace with Firebase/backend results
@@ -89,12 +95,26 @@ const NAV_ITEMS = [
   { label: "Energy Predictions", icon: TrendingUp },
   { label: "Simulation", icon: SlidersHorizontal },
   { label: "OCR Review", icon: FileSearch },
-  { label: "Reports", icon: FileText },
 ];
 
 // -------------------------------------
 // REUSABLE COMPONENTS
 // -------------------------------------
+
+function getPredictionFacilityId(record) {
+  const value =
+    record?.facility_id ??
+    record?.facilityId ??
+    record?.facilityID ??
+    record?.facility_code ??
+    record?.facilityCode ??
+    record?.facility?.facilityId ??
+    record?.facility?.id;
+
+  return value === null || value === undefined
+    ? ""
+    : String(value).trim();
+}
 
 function getDateValue(value) {
   if (!value) return null;
@@ -193,6 +213,7 @@ function AnalystPageHeading({ eyebrow, title, description, action }) {
     </div>
   );
 }
+    
 
 function AnalystPanel({ title, subtitle, children }) {
   return (
@@ -222,9 +243,22 @@ export default function AnalystDashboard({ user, onLogout, onSavePhoto }) {
   const [searchTerm, setSearchTerm] = useState("");
   const [notice, setNotice] = useState("");
 
+  // Energy Predictions state
   const [predictions, setPredictions] = useState([]);
   const [predictionsLoading, setPredictionsLoading] = useState(true);
   const [predictionsError, setPredictionsError] = useState("");
+  const [predictionFacilityFilter, setPredictionFacilityFilter] =
+  useState("all");
+
+// Energy Predictions - Facility Filter States
+const [predictionFacilities, setPredictionFacilities] = useState([]);
+
+const [predictionFacilitiesLoading, setPredictionFacilitiesLoading] =
+  useState(false);
+
+const [predictionFacilitiesError, setPredictionFacilitiesError] =
+  useState("");
+
 
   const [pcaData, setPcaData] = useState(null);
   const [pcaLoading, setPcaLoading] = useState(true);
@@ -238,6 +272,15 @@ export default function AnalystDashboard({ user, onLogout, onSavePhoto }) {
   });
   const [overviewLoading, setOverviewLoading] = useState(true);
   const [overviewError, setOverviewError] = useState("");
+  const [topsisData, setTopsisData] = useState(null);
+  const [topsisLoading, setTopsisLoading] = useState(true);
+  const [topsisError, setTopsisError] = useState("");
+  const [topsisVoltageScenario, setTopsisVoltageScenario] =
+  useState("Low Voltage");
+  const [epiData, setEpiData] = useState(null);
+  const [epiLoading, setEpiLoading] = useState(true);
+  const [epiError, setEpiError] = useState("");
+
 
   useEffect(() => {
     let isMounted = true;
@@ -289,73 +332,221 @@ export default function AnalystDashboard({ user, onLogout, onSavePhoto }) {
     return () => {
       isMounted = false;
     };
-  }, [user?.uid]);
+  }, [user?.uid, user?.role]);
 
-  // LOAD PREDICTIONS FROM FIRESTORE
 useEffect(() => {
   let isMounted = true;
 
-  async function loadPredictions() {
+  async function loadTOPSISData() {
+    if (overviewLoading) {
+      setTopsisLoading(true);
+      return;
+    }
+
+    if (overviewError) {
+      setTopsisError(overviewError);
+      setTopsisLoading(false);
+      return;
+    }
+
+    if (!overviewData.facilities.length) {
+      setTopsisData(null);
+      setTopsisError("");
+      setTopsisLoading(false);
+      return;
+    }
+
     try {
-      setPredictionsLoading(true);
-      setPredictionsError("");
+      setTopsisLoading(true);
+      setTopsisError("");
 
-      // Get all active facilities
-      const facilities = await getAllFacilities();
+      // Only General tariff rows are loaded. The service matches each
+      // facility to its own assigned High / Medium / Low voltage scenario.
+      const generalTariffRecords =
+        await getGeneralTariffRecords(
+          overviewData.facilities
+        );
 
-      // Retrieve predictions for every active facility
-      const results = await Promise.all(
-        facilities.map((facility) =>
-          getPredictions(facility.facilityId)
-        )
-      );
-
-      if (!isMounted) return;
-
-      // Combine predictions from all facilities
-      const allPredictions = results.flat();
-
-      // Sort by prediction date (newest first)
-      allPredictions.sort((a, b) => {
-        const dateA = a.prediction_date?.toMillis
-          ? a.prediction_date.toMillis()
-          : new Date(a.prediction_date).getTime();
-
-        const dateB = b.prediction_date?.toMillis
-          ? b.prediction_date.toMillis()
-          : new Date(b.prediction_date).getTime();
-
-        return dateB - dateA;
+      const result = calculateTOPSIS({
+        facilities: overviewData.facilities,
+        energyRecords: overviewData.energyRecords,
+        tariffRecords: generalTariffRecords,
+        voltageScenario: topsisVoltageScenario,
       });
 
-      setPredictions(allPredictions);
-
+      if (isMounted) {
+        setTopsisData(result);
+      }
     } catch (error) {
-      console.error(
-        "Prediction loading error:",
-        error
-      );
+      console.error("TOPSIS calculation error:", error);
 
       if (isMounted) {
-        setPredictionsError(
-          error.message ||
-          "Unable to load prediction records from Firestore."
+        setTopsisError(
+          error?.message || "Unable to calculate TOPSIS rankings."
         );
       }
-
     } finally {
       if (isMounted) {
-        setPredictionsLoading(false);
+        setTopsisLoading(false);
       }
     }
   }
 
-  loadPredictions();
+  loadTOPSISData();
+
+  return () => {
+    isMounted = false;
+  };
+}, [
+  overviewLoading,
+  overviewError,
+  overviewData.facilities,
+  overviewData.energyRecords,
+  topsisVoltageScenario,
+]);
+
+
+// LOAD EPI RESULTS FROM FIRESTORE
+useEffect(() => {
+  let isMounted = true;
+
+  async function loadEPIData() {
+    if (!user?.uid) {
+      setEpiData(null);
+      setEpiLoading(false);
+      return;
+    }
+
+    try {
+      setEpiLoading(true);
+      setEpiError("");
+
+      const result = await calculateEPI();
+
+      if (isMounted) {
+        setEpiData(result);
+      }
+    } catch (error) {
+      console.error("EPI calculation error:", error);
+
+      if (isMounted) {
+        setEpiError(
+          error?.message || "Unable to calculate EPI results."
+        );
+      }
+    } finally {
+      if (isMounted) {
+        setEpiLoading(false);
+      }
+    }
+  }
+
+  loadEPIData();
 
   return () => {
     isMounted = false;
   };
 }, [user?.uid]);
+
+  // LOAD PREDICTIONS FROM FIRESTORE
+  useEffect(() => {
+    let isMounted = true;
+
+    async function loadPredictions() {
+      if (!user?.uid) {
+        setPredictions([]);
+        setPredictionsLoading(false);
+        return;
+      }
+
+      try {
+        setPredictionsLoading(true);
+        setPredictionsError("");
+
+        const data = await getAllPredictions(user);
+        
+console.log("========== PREDICTION DEBUG ==========");
+
+console.log("Total prediction records:", data.length);
+
+const facilityBreakdown = data.reduce((result, item) => {
+  const facilityId = item.facility_id || "MISSING FACILITY ID";
+  result[facilityId] = (result[facilityId] || 0) + 1;
+  return result;
+}, {});
+
+console.table(
+  Object.entries(facilityBreakdown).map(
+    ([facilityId, count]) => ({
+      facilityId,
+      predictionRecords: count,
+    })
+  )
+);
+
+console.log("Sample prediction documents:", data.slice(0, 5));
+
+console.log("======================================");
+
+
+        // Normalise common facility ID field names so filtering is consistent.
+        const normalisedPredictions = (Array.isArray(data) ? data : []).map(
+          (record) => ({
+            ...record,
+            facility_id: getPredictionFacilityId(record),
+          })
+        );
+
+        // Sort newest prediction dates first without mutating React state.
+        const sortedPredictions = [...normalisedPredictions].sort((a, b) => {
+          const dateA = getDateValue(a.prediction_date)?.getTime() ?? 0;
+          const dateB = getDateValue(b.prediction_date)?.getTime() ?? 0;
+          return dateB - dateA;
+        });
+
+        const returnedFacilityIds = [
+          ...new Set(
+            sortedPredictions
+              .map((record) => record.facility_id)
+              .filter(Boolean)
+          ),
+        ].sort();
+
+        console.log("Prediction records loaded from Firestore:", {
+          totalRecords: sortedPredictions.length,
+          facilityIds: returnedFacilityIds,
+          recordsByFacility: sortedPredictions.reduce((counts, record) => {
+            const facilityId = record.facility_id || "MISSING FACILITY ID";
+            counts[facilityId] = (counts[facilityId] || 0) + 1;
+            return counts;
+          }, {}),
+        });
+
+        if (isMounted) {
+          setPredictions(sortedPredictions);
+        }
+      } catch (error) {
+        console.error("Prediction loading error:", error);
+
+        if (isMounted) {
+          setPredictionsError(
+            error?.message ||
+              "Unable to load prediction records from Firestore."
+          );
+        }
+      } finally {
+        if (isMounted) {
+          setPredictionsLoading(false);
+        }
+      }
+    }
+
+    loadPredictions();
+
+    return () => {
+      isMounted = false;
+    };
+  }, [user?.uid]);
 
 useEffect(() => {
   let isMounted = true;
@@ -401,6 +592,43 @@ useEffect(() => {
   };
 }, [user?.uid]);
 
+useEffect(() => {
+  let cancelled = false;
+
+  const loadPredictionFacilities = async () => {
+    try {
+      setPredictionFacilitiesLoading(true);
+      setPredictionFacilitiesError("");
+
+      const facilities = await getAllFacilities();
+
+      if (!cancelled) {
+        setPredictionFacilities(
+          facilities.filter((facility) => facility.active === true)
+        );
+      }
+    } catch (error) {
+      console.error("Load prediction facilities error:", error);
+
+      if (!cancelled) {
+        setPredictionFacilitiesError(
+          "Unable to load facilities."
+        );
+      }
+    } finally {
+      if (!cancelled) {
+        setPredictionFacilitiesLoading(false);
+      }
+    }
+  };
+
+  loadPredictionFacilities();
+
+  return () => {
+    cancelled = true;
+  };
+}, []);
+
 
   const totalEnergy = useMemo(
     () =>
@@ -421,20 +649,24 @@ useEffect(() => {
     [overviewData.costRecords]
   );
 
-  const averageEUI = useMemo(() => {
-    const validStatistics = overviewData.statistics.filter((record) =>
-      Number.isFinite(Number(record.eui))
+  const euiSummary = useMemo(() => {
+  const values = overviewData.facilities
+    .map((facility) =>
+      Number(facility.eui_kwh_m2_year)
+    )
+    .filter(
+      (value) =>
+        Number.isFinite(value) && value > 0
     );
 
-    if (!validStatistics.length) return 0;
-
-    return (
-      validStatistics.reduce(
-        (total, record) => total + Number(record.eui),
-        0
-      ) / validStatistics.length
-    );
-  }, [overviewData.statistics]);
+  return {
+    average: values.length
+      ? values.reduce((sum, value) => sum + value, 0) /
+        values.length
+      : null,
+    count: values.length,
+  };
+}, [overviewData.facilities]);
 
   const monthlyEnergyData = useMemo(
     () => buildMonthlyEnergyData(overviewData.energyRecords),
@@ -528,9 +760,13 @@ useEffect(() => {
 
           <AnalystStatCard
             icon={Gauge}
-            value={formatDashboardNumber(averageEUI, 3)}
+            value={
+              euiSummary.average === null
+                ? "—"
+                : formatDashboardNumber(euiSummary.average, 3)
+            }
             label="Average EUI"
-            description="Average of available statistics"
+            description={`kWh/m²/year · ${euiSummary.count} facilities with EUI data`}
           />
 
           <AnalystStatCard
@@ -811,184 +1047,685 @@ const renderPCA = () => (
   // -------------------------------------
 
   const renderTOPSIS = () => (
-    <>
-      <AnalystPageHeading
-        eyebrow="MULTI-CRITERIA DECISION ANALYSIS"
-        title="TOPSIS Analysis"
-        description="Compare and rank facilities based on their relative energy performance."
-      />
+  <>
+    <AnalystPageHeading
+      eyebrow="MULTI-CRITERIA DECISION ANALYSIS"
+      title="TOPSIS Analysis"
+      description="Rank facilities using Entropy weighting and the Technique for Order Preference by Similarity to Ideal Solution."
+    />
 
-      <div className="analyst-info-banner">
-        <ShieldCheck size={20} />
-        <span>
-          Facility rankings below are sample values, not calculated TOPSIS results.
-        </span>
+    {/* VOLTAGE SCENARIO SELECTION */}
+    <section className="analyst-voltage-panel" aria-labelledby="topsis-voltage-heading">
+      <div className="analyst-voltage-heading">
+        <div>
+          <span className="analyst-eyebrow">GENERAL TARIFF SCENARIO</span>
+          <h2 id="topsis-voltage-heading">Choose a voltage level</h2>
+          <p>Select a scenario to recalculate the facility rankings.</p>
+        </div>
+        <span className="analyst-voltage-context">Scenario comparison</span>
       </div>
 
-      <AnalystPanel
-        title="Facility Ranking"
-        subtitle="Sample closeness coefficients"
-      >
-        <div className="analyst-table-wrap">
-          <table className="analyst-table">
-            <thead>
-              <tr>
-                <th>Rank</th>
-                <th>Facility</th>
-                <th>Facility Code</th>
-                <th>TOPSIS Score</th>
-                <th>Performance</th>
-              </tr>
-            </thead>
+      <div className="analyst-voltage-options" role="group" aria-label="General tariff voltage scenario">
+        {[
+          {
+            value: "Low Voltage",
+            shortLabel: "Low Voltage",
+            description: "Compare facilities using the low-voltage tariff scenario.",
+            icon: Zap,
+          },
+          {
+            value: "Medium Voltage",
+            shortLabel: "Medium Voltage",
+            description: "Compare facilities using the medium-voltage tariff scenario.",
+            icon: Activity,
+          },
+          {
+            value: "High Voltage",
+            shortLabel: "High Voltage",
+            description: "Compare facilities using the high-voltage tariff scenario.",
+            icon: Gauge,
+          },
+        ].map((scenario) => {
+          const Icon = scenario.icon;
+          const isSelected = topsisVoltageScenario === scenario.value;
 
-            <tbody>
-              {FACILITY_RANKINGS.map((item) => (
-                <tr key={item.code}>
-                  <td>
-                    <span className="analyst-rank">
-                      {item.rank}
-                    </span>
-                  </td>
-
-                  <td>{item.name}</td>
-                  <td>{item.code}</td>
-                  <td>{item.score.toFixed(3)}</td>
-                  <td>
-                    <span className={`analyst-status ${item.status.toLowerCase()}`}>
-                      {item.status}
-                    </span>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </AnalystPanel>
-
-      <AnalystPanel
-        title="TOPSIS Score Comparison"
-        subtitle="Higher scores indicate greater relative closeness to the ideal solution"
-      >
-        <div className="analyst-chart">
-          <ResponsiveContainer width="100%" height="100%">
-            <BarChart
-              data={FACILITY_RANKINGS}
-              layout="vertical"
-              margin={{ left: 15, right: 25 }}
+          return (
+            <button
+              key={scenario.value}
+              type="button"
+              className={`analyst-voltage-option ${isSelected ? "selected" : ""}`}
+              onClick={() => setTopsisVoltageScenario(scenario.value)}
+              aria-pressed={isSelected}
             >
-              <CartesianGrid strokeDasharray="3 3" horizontal={false} />
-              <XAxis type="number" domain={[0, 1]} />
-              <YAxis
-                type="category"
-                dataKey="code"
-                width={80}
-              />
-              <Tooltip />
-              <Bar
-                dataKey="score"
-                fill="#397eb8"
-                radius={[0, 5, 5, 0]}
-              />
-            </BarChart>
-          </ResponsiveContainer>
+              <span className="analyst-voltage-option-icon">
+                <Icon size={22} />
+              </span>
+              <span className="analyst-voltage-option-copy">
+                <strong>{scenario.shortLabel}</strong>
+                <small>{scenario.description}</small>
+              </span>
+              <span className="analyst-voltage-option-check" aria-hidden="true">
+                {isSelected && <CheckCircle2 size={20} />}
+              </span>
+            </button>
+          );
+        })}
+      </div>
+
+      <p className="analyst-voltage-note">
+        Compare all facilities under the selected General tariff voltage scenario.
+        This is a scenario comparison, not a confirmed facility supply assignment.
+      </p>
+    </section>
+
+    {topsisLoading ? (
+      <div className="analyst-info-banner">
+        <Activity size={20} />
+        <span>Loading General tariff data and calculating facility rankings...</span>
+      </div>
+    ) : topsisError ? (
+      <div className="analyst-info-banner" role="alert">
+        <Activity size={20} />
+        <span>{topsisError}</span>
+      </div>
+    ) : !topsisData?.rankings?.length ? (
+      <>
+        <div className="analyst-info-banner" role="status">
+          <ShieldCheck size={20} />
+          <span>
+            {topsisData?.message ||
+              "No facilities currently have enough matching data for TOPSIS."}
+          </span>
         </div>
-      </AnalystPanel>
-    </>
-  );
+
+        {topsisData?.excludedFacilities?.length > 0 && (
+          <AnalystPanel
+            title="Facilities Not Included"
+            subtitle="These facilities need the missing data shown below before they can be ranked."
+          >
+            <div className="analyst-table-wrap">
+              <table className="analyst-table">
+                <thead>
+                  <tr>
+                    <th>Facility</th>
+                    <th>Facility Code</th>
+                    <th>Reason</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {topsisData.excludedFacilities.map((item) => (
+                    <tr key={item.facilityId}>
+                      <td>{item.facilityName}</td>
+                      <td>{item.facilityId}</td>
+                      <td>{item.reason}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </AnalystPanel>
+        )}
+      </>
+    ) : (
+      <>
+        <div className="analyst-info-banner">
+          <ShieldCheck size={20} />
+          <span>
+            Calculated from {topsisData.eligibleFacilityCount} eligible facilities
+            using the selected {topsisVoltageScenario} General tariff scenario
+            {topsisData.period ? ` (${topsisData.period})` : ""}.
+            All three criteria are cost criteria: lower values are preferred.
+          </span>
+        </div>
+
+        <div className="analyst-stats-grid">
+          <AnalystStatCard
+            icon={Building2}
+            value={String(topsisData.eligibleFacilityCount).padStart(2, "0")}
+            label="Eligible Facilities"
+            description="Facilities with complete TOPSIS inputs"
+          />
+
+          <AnalystStatCard
+            icon={ShieldCheck}
+            value={topsisData.bestFacility?.facilityName || "—"}
+            label="Top Ranked Facility"
+            description={topsisData.bestFacility?.facilityId || "Highest RCI"}
+          />
+
+          <AnalystStatCard
+            icon={Gauge}
+            value={Number(topsisData.averageRCI || 0).toFixed(3)}
+            label="Average RCI"
+            description="Mean relative closeness coefficient"
+          />
+
+          <AnalystStatCard
+            icon={Activity}
+            value={String(topsisData.criteriaCount).padStart(2, "0")}
+            label="Evaluation Criteria"
+            description="Entropy-weighted indicators"
+          />
+        </div>
+
+        
+<AnalystPanel
+  title="Entropy Criteria Weights"
+  subtitle="Objective weights calculated from variation in the facility data."
+>
+  <div style={{ padding: "10px 0" }}>
+
+    {topsisData.weights.map((item) => (
+      <div
+        key={item.key}
+        style={{ marginBottom: "22px" }}
+      >
+        <div
+          style={{
+            display: "flex",
+            justifyContent: "space-between",
+            gap: "12px",
+            marginBottom: "8px",
+          }}
+        >
+          <strong>{item.label}</strong>
+
+          <strong>
+            {item.weightPercent.toFixed(2)}%
+          </strong>
+        </div>
+
+        <div
+          style={{
+            width: "100%",
+            height: "12px",
+            background: "#e5e7eb",
+            borderRadius: "20px",
+            overflow: "hidden",
+          }}
+        >
+          <div
+            style={{
+              width: `${Math.max(
+                0,
+                Math.min(100, item.weightPercent)
+              )}%`,
+              height: "100%",
+              background: "#397eb8",
+              borderRadius: "20px",
+              transition: "width 0.4s ease",
+            }}
+          />
+        </div>
+
+        <small
+          style={{
+            display: "block",
+            marginTop: "6px",
+            color: "#64748b",
+          }}
+        >
+          {item.weightingNote}
+        </small>
+      </div>
+    ))}
+
+    <div
+      style={{
+        borderTop: "1px solid #e5e7eb",
+        paddingTop: "14px",
+        display: "flex",
+        justifyContent: "space-between",
+        fontWeight: 700,
+      }}
+    >
+      <span>Total Entropy Weight</span>
+
+      <span>
+        {topsisData.weights
+          .reduce(
+            (sum, item) =>
+              sum + Number(item.weightPercent || 0),
+            0
+          )
+          .toFixed(2)}%
+      </span>
+    </div>
+
+  </div>
+</AnalystPanel>
+
+
+        <div className="analyst-content-grid">
+          <AnalystPanel
+            title="Entropy Criteria Weights"
+            subtitle="Objective weights calculated from variation in the facility data."
+          >
+            <div className="analyst-table-wrap">
+              <table className="analyst-table">
+                <thead>
+                  <tr>
+                    <th>Criterion</th>
+                    <th>Direction</th>
+                    <th>Weight</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {topsisData.weights.map((item) => (
+                    <tr key={item.key}>
+                      <td>{item.label}</td>
+                      <td>Lower is better</td>
+                      <td>{item.weightPercent.toFixed(2)}%</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </AnalystPanel>
+
+          <AnalystPanel
+            title="TOPSIS RCI Comparison"
+            subtitle="Relative closeness coefficient (0 to 1)."
+          >
+            <div className="analyst-chart">
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart
+                  data={topsisData.rankings}
+                  layout="vertical"
+                  margin={{ left: 15, right: 25 }}
+                >
+                  <CartesianGrid strokeDasharray="3 3" horizontal={false} />
+                  <XAxis type="number" domain={[0, 1]} />
+                  <YAxis
+                    type="category"
+                    dataKey="facilityId"
+                    width={75}
+                  />
+                  <Tooltip
+                    formatter={(value) => Number(value).toFixed(4)}
+                  />
+                  <Bar
+                    dataKey="rci"
+                    name="TOPSIS RCI"
+                    fill="#397eb8"
+                    radius={[0, 5, 5, 0]}
+                  />
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
+          </AnalystPanel>
+        </div>
+
+        {topsisData.excludedFacilities.length > 0 && (
+          <AnalystPanel
+            title="Facilities Not Included"
+            subtitle="Facilities are excluded rather than assigned invented or incomplete scores."
+          >
+            <div className="analyst-table-wrap">
+              <table className="analyst-table">
+                <thead>
+                  <tr>
+                    <th>Facility</th>
+                    <th>Facility Code</th>
+                    <th>Reason</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {topsisData.excludedFacilities.map((item) => (
+                    <tr key={item.facilityId}>
+                      <td>{item.facilityName}</td>
+                      <td>{item.facilityId}</td>
+                      <td>{item.reason}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </AnalystPanel>
+        )}
+
+        <div className="analyst-info-banner">
+          <Activity size={20} />
+          <span>
+            Peak demand uses estimated_peak_kw from General tariff records when
+            available. Otherwise, the maximum hourly energy reading is used as
+            a kW proxy because the imported readings represent one-hour intervals.
+          </span>
+        </div>
+      </>
+    )}
+  </>
+);
+
 
   // -------------------------------------
   // EPI RESULTS
   // -------------------------------------
 
-  const renderEPI = () => (
-    <>
-      <AnalystPageHeading
-        eyebrow="ENERGY PERFORMANCE"
-        title="Energy Performance Index"
-        description="Review facility energy performance and compare historical trends."
-      />
+  const renderEPI = () => {
+    const epiResults = epiData?.results || [];
+    const excludedFacilities = epiData?.excluded || [];
 
-      <div className="analyst-info-banner">
-        <Gauge size={20} />
-        <span>
-          EPI values and trends are illustrative until connected to the EPI calculation service.
-        </span>
-      </div>
+    const averageEpiScore = epiResults.length
+      ? epiResults.reduce(
+          (total, item) => total + Number(item.epiScore || 0),
+          0
+        ) / epiResults.length
+      : null;
 
-      <div className="analyst-stats-grid">
-        <AnalystStatCard
-          icon={Gauge}
-          value="0.82"
-          label="Sample Average EPI"
-          description="Illustrative index"
+    const highestEpi = epiResults.length ? epiResults[0] : null;
+
+    const reportingPeriod =
+      epiData?.period?.start && epiData?.period?.end
+        ? `${epiData.period.start} to ${epiData.period.end}`
+        : "Not available";
+
+    return (
+      <>
+        <AnalystPageHeading
+          eyebrow="ENERGY PERFORMANCE"
+          title="Energy Performance Index"
+          description="Compare each facility's annual energy performance against its building-type benchmark."
         />
 
-        <AnalystStatCard
-          icon={Building2}
-          value="03"
-          label="Facilities Compared"
-          description="Sample facilities"
-        />
+        {epiLoading ? (
+          <div className="analyst-info-banner">
+            <Activity size={20} />
+            <span>Loading facility and energy records, then calculating EPI...</span>
+          </div>
+        ) : epiError ? (
+          <div className="analyst-info-banner" role="alert">
+            <Activity size={20} />
+            <span>{epiError}</span>
+          </div>
+        ) : (
+          <>
+            <div className="analyst-info-banner">
+              <Gauge size={20} />
+              <span>
+                Reporting period: {reportingPeriod}. A score of 100 matches the
+                selected building benchmark; a score above 100 indicates better
+                energy performance. The calculation uses 2,000 normalised
+                operating hours when actual annual operating hours are unavailable.
+              </span>
+            </div>
 
-        <AnalystStatCard
-          icon={TrendingUp}
-          value="8.5%"
-          label="Sample Improvement"
-          description="Illustrative comparison"
-        />
-
-        <AnalystStatCard
-          icon={CalendarDays}
-          value="08"
-          label="Monthly Periods"
-          description="Sample reporting periods"
-        />
-      </div>
-
-      <AnalystPanel
-        title="Monthly EPI Trend"
-        subtitle="Illustrative facility performance index"
-      >
-        <div className="analyst-chart large">
-          <ResponsiveContainer width="100%" height="100%">
-            <LineChart data={MONTHLY_DATA}>
-              <CartesianGrid strokeDasharray="3 3" vertical={false} />
-              <XAxis dataKey="month" />
-              <YAxis />
-              <Tooltip />
-              <Line
-                type="monotone"
-                dataKey="energy"
-                name="Illustrative energy series"
-                stroke="#397eb8"
-                strokeWidth={2}
-                dot={{ r: 3 }}
+            <div className="analyst-stats-grid">
+              <AnalystStatCard
+                icon={Gauge}
+                value={
+                  averageEpiScore === null
+                    ? "—"
+                    : formatDashboardNumber(averageEpiScore, 2)
+                }
+                label="Average EPI Score"
+                description="Average across eligible facilities"
               />
-            </LineChart>
-          </ResponsiveContainer>
-        </div>
-      </AnalystPanel>
-    </>
-  );
+
+              <AnalystStatCard
+                icon={Building2}
+                value={String(epiResults.length).padStart(2, "0")}
+                label="Facilities Assessed"
+                description="Facilities with complete 12-month data"
+              />
+
+              <AnalystStatCard
+                icon={TrendingUp}
+                value={
+                  highestEpi
+                    ? formatDashboardNumber(highestEpi.epiScore, 2)
+                    : "—"
+                }
+                label="Highest EPI Score"
+                description={highestEpi?.facilityName || "No eligible facility"}
+              />
+
+              <AnalystStatCard
+                icon={CalendarDays}
+                value={String(excludedFacilities.length).padStart(2, "0")}
+                label="Facilities Excluded"
+                description="Missing or incomplete required data"
+              />
+            </div>
+
+            {epiResults.length === 0 ? (
+              <AnalystPanel
+                title="No EPI Results Available"
+                subtitle="Facilities need valid floor area and 12 consecutive months of energy records."
+              >
+                <div className="analyst-empty">
+                  No facilities currently meet the EPI calculation requirements.
+                  Check the exclusion reasons below.
+                </div>
+              </AnalystPanel>
+            ) : (
+              <>
+                <AnalystPanel
+                  title="Facility EPI Score Comparison"
+                  subtitle="Higher scores indicate better performance relative to the selected building benchmark."
+                >
+                  <div className="analyst-chart large">
+                    <ResponsiveContainer width="100%" height="100%">
+                      <BarChart
+                        data={epiResults}
+                        layout="vertical"
+                        margin={{ left: 20, right: 25 }}
+                      >
+                        <CartesianGrid
+                          strokeDasharray="3 3"
+                          horizontal={false}
+                        />
+                        <XAxis
+                          type="number"
+                          domain={[0, "dataMax"]}
+                          tickFormatter={(value) => Number(value).toFixed(0)}
+                        />
+                        <YAxis
+                          type="category"
+                          dataKey="facilityName"
+                          width={155}
+                        />
+                        <Tooltip
+                          formatter={(value) =>
+                            `${Number(value).toFixed(2)} EPI`
+                          }
+                        />
+                        <Bar
+                          dataKey="epiScore"
+                          name="EPI Score"
+                          fill="#397eb8"
+                          radius={[0, 5, 5, 0]}
+                        />
+                      </BarChart>
+                    </ResponsiveContainer>
+                  </div>
+                </AnalystPanel>
+
+                <AnalystPanel
+                  title="EPI Facility Results"
+                  subtitle={`Calculated using ${epiData?.benchmarkSource || "the configured building benchmarks"}.`}
+                >
+                  <div className="analyst-table-wrap">
+                    <table className="analyst-table">
+                      <thead>
+                        <tr>
+                          <th>Rank</th>
+                          <th>Facility</th>
+                          <th>Building Type</th>
+                          <th>Floor Area (m²)</th>
+                          <th>Annual Energy (kWh)</th>
+                          <th>Normalised EUI</th>
+                          <th>Benchmark EUI</th>
+                          <th>EPI Score</th>
+                          <th>Rating</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {epiResults.map((item) => (
+                          <tr key={item.facilityId}>
+                            <td>{item.rank}</td>
+                            <td>{item.facilityName}</td>
+                            <td>{item.benchmarkCategory || item.facilityType || "—"}</td>
+                            <td>{formatDashboardNumber(item.floorArea, 2)}</td>
+                            <td>{formatDashboardNumber(item.annualConsumption, 2)}</td>
+                            <td>{formatDashboardNumber(item.normalisedEUI, 2)}</td>
+                            <td>{formatDashboardNumber(item.benchmarkEUI, 2)}</td>
+                            <td>{formatDashboardNumber(item.epiScore, 2)}</td>
+                            <td>
+                              <RatingBadge rating={item.rating} />
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                </AnalystPanel>
+              </>
+            )}
+
+            {excludedFacilities.length > 0 && (
+              <AnalystPanel
+                title="Facilities Not Included"
+                subtitle="These facilities were excluded rather than assigned incomplete EPI scores."
+              >
+                <div className="analyst-table-wrap">
+                  <table className="analyst-table">
+                    <thead>
+                      <tr>
+                        <th>Facility</th>
+                        <th>Reason for Exclusion</th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {excludedFacilities.map((item, index) => (
+                        <tr key={`${item.facilityName}-${index}`}>
+                          <td>{item.facilityName}</td>
+                          <td>{item.reason}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              </AnalystPanel>
+            )}
+          </>
+        )}
+      </>
+    );
+  };
 
   // -------------------------------------
   // ENERGY PREDICTIONS
   // -------------------------------------
 
-  
 const renderPredictions = () => {
+  // -------------------------------------
+  // FACILITY FILTER
+  // -------------------------------------
+
+  const loadedPredictionFacilityIds = new Set(
+    predictions
+      .map((item) => getPredictionFacilityId(item))
+      .filter(Boolean)
+  );
+
+  const facilitiesWithoutReturnedPredictions = predictionFacilities.filter(
+    (facility) =>
+      !loadedPredictionFacilityIds.has(
+        String(facility.facilityId || "").trim()
+      )
+  );
+
+  const selectedFacilityId = String(
+    predictionFacilityFilter || "all"
+  ).trim();
+
+  const filteredPredictions =
+    selectedFacilityId === "all"
+      ? predictions
+      : predictions.filter(
+          (item) =>
+            getPredictionFacilityId(item) === selectedFacilityId
+        );
+
+  // -------------------------------------
+  // VALIDATE EVALUATION RECORDS
+  // -------------------------------------
+
+  const evaluatedPredictions = filteredPredictions.filter(
+    (record) => {
+      const actual = Number(record.actual_energy_kwh);
+      const predicted = Number(record.predicted_energy_kwh);
+
+      return (
+        record.actual_energy_kwh !== null &&
+        record.actual_energy_kwh !== undefined &&
+        record.actual_energy_kwh !== "" &&
+        Number.isFinite(actual) &&
+        actual >= 0 &&
+        Number.isFinite(predicted) &&
+        predicted >= 0 &&
+        getDateValue(record.prediction_date) !== null
+      );
+    }
+  );
+
+  // -------------------------------------
+  // CALCULATE PERFORMANCE METRICS
+  // -------------------------------------
+
+  const absoluteErrors = evaluatedPredictions.map(
+    (record) =>
+      Math.abs(
+        Number(record.actual_energy_kwh) -
+        Number(record.predicted_energy_kwh)
+      )
+  );
+
+  const mae =
+    absoluteErrors.length > 0
+      ? absoluteErrors.reduce((sum, value) => sum + value, 0) /
+        absoluteErrors.length
+      : null;
+
+  const rmse =
+    absoluteErrors.length > 0
+      ? Math.sqrt(
+          absoluteErrors.reduce(
+            (sum, value) => sum + value ** 2,
+            0
+          ) / absoluteErrors.length
+        )
+      : null;
+
+  const mapeRecords = evaluatedPredictions.filter(
+    (record) => Number(record.actual_energy_kwh) > 0
+  );
+
+  const mape =
+    mapeRecords.length > 0
+      ? mapeRecords.reduce((sum, record) => {
+          const actual = Number(record.actual_energy_kwh);
+          const predicted = Number(record.predicted_energy_kwh);
+
+          return (
+            sum +
+            (Math.abs(actual - predicted) / actual) * 100
+          );
+        }, 0) / mapeRecords.length
+      : null;
+
+  // -------------------------------------
+  // MONTHLY ACTUAL VS PREDICTED
+  // Only compare evaluated records.
+  // -------------------------------------
+
   const monthlyMap = {};
 
-  predictions.forEach((record) => {
-    const rawDate = record.prediction_date;
+  evaluatedPredictions.forEach((record) => {
+    const date = getDateValue(record.prediction_date);
 
-    const date = rawDate?.toDate
-      ? rawDate.toDate()
-      : rawDate instanceof Date
-        ? rawDate
-        : new Date(rawDate);
-
-    if (Number.isNaN(date.getTime())) return;
+    if (!date) return;
 
     const monthKey = `${date.getFullYear()}-${String(
       date.getMonth() + 1
@@ -1002,161 +1739,477 @@ const renderPredictions = () => {
         }),
         actual: 0,
         predicted: 0,
-        actualCount: 0,
+        count: 0,
       };
     }
 
-    const predicted = Number(record.predicted_energy_kwh);
+    monthlyMap[monthKey].actual +=
+      Number(record.actual_energy_kwh);
 
-    if (Number.isFinite(predicted)) {
-      monthlyMap[monthKey].predicted += predicted;
-    }
+    monthlyMap[monthKey].predicted +=
+      Number(record.predicted_energy_kwh);
 
-    if (
-      record.actual_energy_kwh !== null &&
-      record.actual_energy_kwh !== undefined
-    ) {
-      const actual = Number(record.actual_energy_kwh);
-
-      if (Number.isFinite(actual)) {
-        monthlyMap[monthKey].actual += actual;
-        monthlyMap[monthKey].actualCount += 1;
-      }
-    }
+    monthlyMap[monthKey].count += 1;
   });
 
   const chartData = Object.entries(monthlyMap)
     .sort(([a], [b]) => a.localeCompare(b))
-    .map(([, value]) => ({
-      ...value,
-      actual:
-        value.actualCount > 0 ? value.actual : null,
-    }));
+    .map(([, value]) => value);
 
-  const latestPrediction = predictions.length
-    ? predictions.reduce((latest, record) => {
-        const date = record.prediction_date?.toDate
-          ? record.prediction_date.toDate()
-          : new Date(record.prediction_date);
+  // -------------------------------------
+  // PERFORMANCE BY FACILITY
+  // -------------------------------------
 
-        const latestDate = latest?.prediction_date?.toDate
-          ? latest.prediction_date.toDate()
-          : new Date(latest?.prediction_date);
+  const facilityMap = {};
 
-        return !latest || date > latestDate
-          ? record
-          : latest;
-      }, null)
-    : null;
+  evaluatedPredictions.forEach((record) => {
+    const id = getPredictionFacilityId(record);
+
+    if (!id) return;
+
+    if (!facilityMap[id]) {
+      facilityMap[id] = {
+        facilityId: id,
+        actualTotal: 0,
+        predictedTotal: 0,
+        absoluteErrorTotal: 0,
+        squaredErrorTotal: 0,
+        mapeTotal: 0,
+        mapeCount: 0,
+        count: 0,
+      };
+    }
+
+    const item = facilityMap[id];
+
+    const actual = Number(record.actual_energy_kwh);
+    const predicted = Number(record.predicted_energy_kwh);
+    const error = Math.abs(actual - predicted);
+
+    item.actualTotal += actual;
+    item.predictedTotal += predicted;
+    item.absoluteErrorTotal += error;
+    item.squaredErrorTotal += error ** 2;
+    item.count += 1;
+
+    if (actual > 0) {
+      item.mapeTotal += (error / actual) * 100;
+      item.mapeCount += 1;
+    }
+  });
+
+  const facilityPerformance = Object.values(facilityMap)
+    .map((item) => ({
+      ...item,
+      mae: item.absoluteErrorTotal / item.count,
+      rmse: Math.sqrt(
+        item.squaredErrorTotal / item.count
+      ),
+      mape:
+        item.mapeCount > 0
+          ? item.mapeTotal / item.mapeCount
+          : null,
+    }))
+    .sort((a, b) =>
+      a.facilityId.localeCompare(b.facilityId)
+    );
+
+  // -------------------------------------
+  // LATEST TARGET MONTH
+  // -------------------------------------
+
+  const latestTargetDate = filteredPredictions
+    .map((record) => getDateValue(record.prediction_date))
+    .filter(Boolean)
+    .sort((a, b) => b - a)[0];
+
+  // -------------------------------------
+  // RENDER PAGE
+  // -------------------------------------
 
   return (
     <>
       <AnalystPageHeading
         eyebrow="ENERGY FORECASTING"
         title="Energy Predictions"
-        description="Review actual and predicted energy consumption retrieved from Firebase."
+        description="Evaluate predicted energy consumption against actual consumption for each target month."
       />
+
+      {/* FACILITY FILTER */}
+
+      
+{/* FACILITY FILTER */}
+
+<AnalystPanel
+  title="Prediction Filters"
+  subtitle="Select a facility to review its forecasting performance."
+>
+  <div className="analyst-simulation-control">
+    <label htmlFor="prediction-facility">
+      Select Facility
+    </label>
+
+    <select
+      id="prediction-facility"
+      value={predictionFacilityFilter}
+      onChange={(event) =>
+        setPredictionFacilityFilter(event.target.value)
+      }
+      disabled={predictionFacilitiesLoading}
+    >
+      <option value="all">All Facilities</option>
+
+      {predictionFacilities.map((facility) => (
+        <option
+          key={facility.facilityId}
+          value={facility.facilityId}
+        >
+          {facility.facilityName} ({facility.facilityId})
+        </option>
+      ))}
+    </select>
+
+    {predictionFacilitiesLoading && (
+      <p>Loading facilities...</p>
+    )}
+
+    {predictionFacilitiesError && (
+      <p role="alert">{predictionFacilitiesError}</p>
+    )}
+  </div>
+</AnalystPanel>
+
+      {!predictionsLoading &&
+        !predictionsError &&
+        predictionFacilityFilter === "all" &&
+        predictionFacilities.length > 0 &&
+        facilitiesWithoutReturnedPredictions.length > 0 && (
+          <div className="analyst-info-banner" role="status">
+            <Activity size={20} />
+            <span>
+              The prediction query returned records for{" "}
+              {loadedPredictionFacilityIds.size} of{" "}
+              {predictionFacilities.length} active facilities.
+              No prediction records were returned for:{" "}
+              {facilitiesWithoutReturnedPredictions
+                .map((facility) => `${facility.facilityName} (${facility.facilityId})`)
+                .join(", ")}.
+              If these facilities should already have predictions, check the
+              getAllPredictions query in predictionService.js and confirm that
+              their documents exist in the prediction collection.
+            </span>
+          </div>
+        )}
 
       {predictionsLoading ? (
         <AnalystPanel title="Loading Predictions">
           <p>Retrieving prediction records from Firestore...</p>
         </AnalystPanel>
       ) : predictionsError ? (
-        <div className="analyst-info-banner">
+        <div className="analyst-info-banner" role="alert">
           <span>{predictionsError}</span>
         </div>
-      ) : predictions.length === 0 ? (
+      ) : filteredPredictions.length === 0 ? (
         <AnalystPanel
           title="No Prediction Records"
-          subtitle="There are currently no prediction records available."
+          subtitle="There are no predictions for the selected facility."
         >
           <div className="analyst-empty-state">
             <TrendingUp size={32} />
             <p>
-              Prediction records will appear here once they
-              have been generated and saved to Firestore.
+              Generate and save prediction records to Firestore
+              before reviewing forecasting performance.
             </p>
           </div>
         </AnalystPanel>
       ) : (
         <>
+          {/* PERFORMANCE SUMMARY */}
+
+          <div className="analyst-stats-grid">
+
+            <AnalystStatCard
+              icon={TrendingUp}
+              value={formatDashboardNumber(
+                filteredPredictions.length,
+                0
+              )}
+              label="Total Predictions"
+              description="Forecast records retrieved from Firebase"
+            />
+
+            <AnalystStatCard
+              icon={CheckCircle2}
+              value={formatDashboardNumber(
+                evaluatedPredictions.length,
+                0
+              )}
+              label="Evaluated Records"
+              description="Records containing actual and predicted values"
+            />
+
+            <AnalystStatCard
+              icon={Activity}
+              value={
+                mae === null
+                  ? "—"
+                  : `${formatDashboardNumber(mae)} kWh`
+              }
+              label="Mean Absolute Error"
+              description="Average absolute prediction error"
+            />
+
+            <AnalystStatCard
+              icon={Gauge}
+              value={
+                mape === null
+                  ? "—"
+                  : `${formatDashboardNumber(mape)}%`
+              }
+              label="Mean Absolute Percentage Error"
+              description={`Based on ${mapeRecords.length} records with non-zero actual consumption`}
+            />
+
+            <AnalystStatCard
+              icon={BarChart3}
+              value={
+                rmse === null
+                  ? "—"
+                  : `${formatDashboardNumber(rmse)} kWh`
+              }
+              label="Root Mean Squared Error"
+              description="Penalises larger prediction errors"
+            />
+          </div>
+
+          {/* TARGET MONTH INFORMATION */}
+
+          <div className="analyst-info-banner">
+            <CalendarDays size={20} />
+            <span>
+              Forecast target month:
+              {" "}
+              {latestTargetDate
+                ? latestTargetDate.toLocaleDateString("en-MY", {
+                    month: "long",
+                    year: "numeric",
+                  })
+                : "—"}
+              {" "} · Actual and predicted values are compared
+              using the same facility and target month.
+            </span>
+          </div>
+
+          {/* ACTUAL VS PREDICTED CHART */}
+
           <AnalystPanel
-            title="Historical vs Predicted Consumption"
-            subtitle="Monthly energy consumption in kWh from Firestore"
+            title="Actual vs Predicted Energy Consumption"
+            subtitle="Monthly totals for records with both actual and predicted values (kWh)."
           >
-            <div className="analyst-chart large">
-              <ResponsiveContainer width="100%" height="100%">
-                <LineChart data={chartData}>
-                  <CartesianGrid
-                    strokeDasharray="3 3"
-                    vertical={false}
-                  />
+            {chartData.length === 0 ? (
+              <div className="analyst-empty">
+                Actual energy values have not been recorded yet.
+              </div>
+            ) : (
+              <div className="analyst-chart large">
+                <ResponsiveContainer width="100%" height="100%">
+                  <LineChart data={chartData}>
+                    <CartesianGrid
+                      strokeDasharray="3 3"
+                      vertical={false}
+                    />
 
-                  <XAxis dataKey="month" />
-                  <YAxis />
+                    <XAxis dataKey="month" />
+                    <YAxis />
 
-                  <Tooltip />
-                  <Legend />
+                    <Tooltip
+                      formatter={(value) =>
+                        `${formatDashboardNumber(value)} kWh`
+                      }
+                    />
 
-                  <Line
-                    type="monotone"
-                    dataKey="actual"
-                    name="Actual Consumption"
-                    stroke="#397eb8"
-                    strokeWidth={2}
-                    connectNulls={false}
-                  />
+                    <Legend />
 
-                  <Line
-                    type="monotone"
-                    dataKey="predicted"
-                    name="Predicted Consumption"
-                    stroke="#16a085"
-                    strokeWidth={2}
-                    strokeDasharray="6 4"
-                  />
-                </LineChart>
-              </ResponsiveContainer>
-            </div>
+                    <Line
+                      type="monotone"
+                      dataKey="actual"
+                      name="Actual Consumption"
+                      stroke="#397eb8"
+                      strokeWidth={2}
+                      connectNulls={false}
+                    />
+
+                    <Line
+                      type="monotone"
+                      dataKey="predicted"
+                      name="Predicted Consumption"
+                      stroke="#16a085"
+                      strokeWidth={2}
+                      strokeDasharray="6 4"
+                    />
+                  </LineChart>
+                </ResponsiveContainer>
+              </div>
+            )}
           </AnalystPanel>
 
+          {/* FACILITY PERFORMANCE */}
+
           <AnalystPanel
-            title="Prediction Summary"
-            subtitle="Information from saved prediction records"
+            title="Prediction Performance by Facility"
+            subtitle="Forecast evaluation based on matching facility and target-month records."
           >
-            <div className="analyst-summary-grid">
-              <div>
-                <span>Total prediction records</span>
-                <strong>{predictions.length}</strong>
+            {facilityPerformance.length === 0 ? (
+              <div className="analyst-empty">
+                No evaluated facility records are available.
               </div>
+            ) : (
+              <div className="analyst-table-wrap">
+                <table className="analyst-table">
+                  <thead>
+                    <tr>
+                      <th>Facility ID</th>
+                      <th>Evaluated Records</th>
+                      <th>Actual (kWh)</th>
+                      <th>Predicted (kWh)</th>
+                      <th>MAE (kWh)</th>
+                      <th>MAPE (%)</th>
+                    </tr>
+                  </thead>
 
-              <div>
-                <span>Records with actual values</span>
-                <strong>
-                  {
-                    predictions.filter(
-                      (item) =>
-                        item.actual_energy_kwh !== null &&
-                        item.actual_energy_kwh !== undefined
-                    ).length
-                  }
-                </strong>
-              </div>
+                  <tbody>
+                    {facilityPerformance.map((item) => (
+                      <tr key={item.facilityId}>
+                        <td>{item.facilityId}</td>
 
-              <div>
-                <span>Latest prediction date</span>
-                <strong>
-                  {latestPrediction?.prediction_date?.toDate
-                    ? latestPrediction.prediction_date
-                        .toDate()
-                        .toLocaleDateString("en-MY")
-                    : latestPrediction?.prediction_date
-                      ? new Date(
-                          latestPrediction.prediction_date
-                        ).toLocaleDateString("en-MY")
-                      : "—"}
-                </strong>
+                        <td>{item.count}</td>
+
+                        <td>
+                          {formatDashboardNumber(
+                            item.actualTotal
+                          )}
+                        </td>
+
+                        <td>
+                          {formatDashboardNumber(
+                            item.predictedTotal
+                          )}
+                        </td>
+
+                        <td>
+                          {formatDashboardNumber(item.mae)}
+                        </td>
+
+                        <td>
+                          {item.mape === null
+                            ? "—"
+                            : `${formatDashboardNumber(item.mape)}%`}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
               </div>
+            )}
+          </AnalystPanel>
+
+          {/* PREDICTION RECORDS */}
+
+          <AnalystPanel
+            title="Prediction Records"
+            subtitle="Detailed actual and predicted consumption for each target month."
+          >
+            <div className="analyst-table-wrap">
+              <table className="analyst-table">
+                <thead>
+                  <tr>
+                    <th>Facility</th>
+                    <th>Target Month</th>
+                    <th>Actual (kWh)</th>
+                    <th>Predicted (kWh)</th>
+                    <th>Absolute Error (kWh)</th>
+                    <th>Status</th>
+                  </tr>
+                </thead>
+
+                <tbody>
+                  {filteredPredictions.map((record) => {
+                    const actual =
+                      record.actual_energy_kwh;
+
+                    const predicted =
+                      Number(record.predicted_energy_kwh);
+
+                    const hasActual =
+                      actual !== null &&
+                      actual !== undefined &&
+                      actual !== "" &&
+                      Number.isFinite(Number(actual)) &&
+                      Number(actual) >= 0;
+
+                    const validPrediction =
+                      Number.isFinite(predicted) &&
+                      predicted >= 0;
+
+                    const error =
+                      hasActual && validPrediction
+                        ? Math.abs(Number(actual) - predicted)
+                        : null;
+
+                    const targetDate = getDateValue(
+                      record.prediction_date
+                    );
+
+                    return (
+                      <tr key={record.prediction_id}>
+                        <td>{getPredictionFacilityId(record) || "—"}</td>
+
+                        <td>
+                          {targetDate
+                            ? targetDate.toLocaleDateString(
+                                "en-MY",
+                                {
+                                  month: "short",
+                                  year: "numeric",
+                                }
+                              )
+                            : "—"}
+                        </td>
+
+                        <td>
+                          {hasActual
+                            ? formatDashboardNumber(actual)
+                            : "Pending"}
+                        </td>
+
+                        <td>
+                          {validPrediction
+                            ? formatDashboardNumber(predicted)
+                            : "—"}
+                        </td>
+
+                        <td>
+                          {error === null
+                            ? "—"
+                            : formatDashboardNumber(error)}
+                        </td>
+
+                        <td>
+                          {hasActual && validPrediction ? (
+                            <span className="analyst-status-badge reviewed">
+                              Evaluated
+                            </span>
+                          ) : (
+                            <span className="analyst-status-badge pending">
+                              Awaiting Actual
+                            </span>
+                          )}
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
             </div>
           </AnalystPanel>
         </>
@@ -1164,7 +2217,6 @@ const renderPredictions = () => {
     </>
   );
 };
-
 
   // -------------------------------------
   // SIMULATION
@@ -1394,80 +2446,6 @@ const renderPredictions = () => {
   );
 
   // -------------------------------------
-  // REPORTS
-  // -------------------------------------
-
-  const renderReports = () => (
-    <>
-      <AnalystPageHeading
-        eyebrow="ANALYTICAL REPORTING"
-        title="Reports"
-        description="Review available analytical report categories and their current development status."
-      />
-
-      <div className="analyst-info-banner">
-        <FileText size={20} />
-        <span>
-          Report generation and PDF exports will be connected to the analytical backend in a later stage.
-        </span>
-      </div>
-
-      <div className="analyst-report-grid">
-        {[
-          {
-            title: "PCA Analysis Report",
-            description: "Principal components and explained variance.",
-            icon: BarChart3,
-          },
-          {
-            title: "TOPSIS Ranking Report",
-            description: "Comparative facility performance ranking.",
-            icon: Activity,
-          },
-          {
-            title: "EPI Performance Report",
-            description: "Energy performance index results.",
-            icon: Gauge,
-          },
-          {
-            title: "Energy Prediction Report",
-            description: "Historical and forecast consumption.",
-            icon: TrendingUp,
-          },
-          {
-            title: "Simulation Report",
-            description: "Scenario assumptions and outcomes.",
-            icon: SlidersHorizontal,
-          },
-          {
-            title: "OCR Review Report",
-            description: "Document extraction review status.",
-            icon: FileSearch,
-          },
-        ].map((report) => {
-          const Icon = report.icon;
-
-          return (
-            <article className="analyst-report-card" key={report.title}>
-              <span className="analyst-report-icon">
-                <Icon size={23} />
-              </span>
-
-              <h3>{report.title}</h3>
-              <p>{report.description}</p>
-
-              <span className="analyst-report-status">
-                <Clock3 size={14} />
-                Backend connection pending
-              </span>
-            </article>
-          );
-        })}
-      </div>
-    </>
-  );
-
-  // -------------------------------------
   // PAGE ROUTING
   // -------------------------------------
 
@@ -1487,7 +2465,6 @@ const renderPredictions = () => {
     "Energy Predictions": renderPredictions,
     Simulation: renderSimulation,
     "OCR Review": renderOCR,
-    Reports: renderReports,
     "My Profile": renderProfile,
   };
 
@@ -1705,7 +2682,7 @@ const renderPredictions = () => {
         </header>
 
         <div className="analyst-page-content">
-          {pageContent[activePage]()}
+          {(pageContent[activePage] || renderOverview)()}
         </div>
 
         <footer className="analyst-footer">

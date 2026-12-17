@@ -5,43 +5,480 @@ service cloud.firestore {
   match /databases/{database}/documents {
 
     // ==========================================
-    // AUTHENTICATION AND ROLE HELPERS
+    // 1. AUTHENTICATION AND ROLE HELPERS
     // ==========================================
 
-    function isAuthenticated() {
+    function signedIn() {
       return request.auth != null;
     }
 
-    function userProfile() {
-      return get(
-        /databases/$(database)/documents/users/$(request.auth.uid)
-      ).data;
+    function userPath() {
+      return /databases/$(database)/documents/users/$(request.auth.uid);
     }
 
-    function isActiveUser() {
-      return isAuthenticated()
-        && exists(
-          /databases/$(database)/documents/users/$(request.auth.uid)
-        )
-        && userProfile().active == true;
+    function hasProfile() {
+      return signedIn() && exists(userPath());
     }
 
-    function hasRole(role) {
-      return isActiveUser()
-        && userProfile().role == role;
+    function profile() {
+      return get(userPath()).data;
+    }
+
+    function activeUser() {
+      return hasProfile() && profile().active == true;
     }
 
     function isManager() {
-      return hasRole('manager');
+      return activeUser() && profile().role == "manager";
     }
 
     function isAnalyst() {
-      return hasRole('analyst');
+      return activeUser() && profile().role == "analyst";
     }
 
     function isStaff() {
-      return hasRole('staff');
+      return activeUser() && profile().role == "staff";
     }
+
+    function isStakeholder() {
+      return activeUser() && profile().role == "stakeholder";
+    }
+
+    function canView() {
+      return isManager()
+        || isAnalyst()
+        || isStaff()
+        || isStakeholder();
+    }
+
+    function canCreateData() {
+      return isManager() || isStaff();
+    }
+
+    function canUpdateData() {
+      return isManager() || isStaff();
+    }
+
+    function canRunAnalysis() {
+      return isManager() || isAnalyst();
+    }
+
+
+    // ==========================================
+    // 2. FACILITY ACCESS CONTROL
+    // ==========================================
+
+    function canAccessFacility(facilityId) {
+
+      // Managers can access every facility.
+      return isManager()
+
+        // Analysts can access all active facilities.
+        || (
+          isAnalyst()
+          && exists(
+            /databases/$(database)/documents/facilities/$(facilityId)
+          )
+          && get(
+            /databases/$(database)/documents/facilities/$(facilityId)
+          ).data.active == true
+        )
+
+        // Staff and Stakeholders can access
+        // only their assigned facilities.
+        || (
+          (isStaff() || isStakeholder())
+          && activeUser()
+          && facilityId is string
+          && profile().facilityIds is list
+          && profile().facilityIds.hasAny([facilityId])
+        );
+    }
+
+
+    // Imported EnergyLens data uses facility_id.
+    // This is different from the facility document
+    // field facilityName.
+
+    function canReadScopedRecord() {
+      return isManager()
+        || (
+          canView()
+          && resource.data.keys().hasAny(["facility_id"])
+          && canAccessFacility(resource.data.facility_id)
+        );
+    }
+
+    function canCreateScopedRecord() {
+      return request.resource.data.keys().hasAny(["facility_id"])
+        && canAccessFacility(request.resource.data.facility_id);
+    }
+
+    function canUpdateScopedRecord() {
+      return canReadScopedRecord()
+        && request.resource.data.keys().hasAny(["facility_id"])
+        && canAccessFacility(request.resource.data.facility_id)
+        && resource.data.facility_id
+          == request.resource.data.facility_id;
+    }
+
+
+    // ==========================================
+    // 3. USERS
+    // ==========================================
+
+    match /users/{userId} {
+
+      // Users can read their own profile.
+      // Managers can read all profiles.
+
+      allow get: if signedIn()
+        && (
+          request.auth.uid == userId
+          || isManager()
+        );
+
+      allow list: if isManager();
+
+      // Only Managers can manage user accounts.
+
+      allow create, update: if isManager()
+        && request.resource.data.role in [
+          "manager",
+          "analyst",
+          "staff",
+          "stakeholder"
+        ]
+        && request.resource.data.active is bool;
+
+      allow delete: if isManager();
+    }
+
+
+    // ==========================================
+    // 4. FACILITIES
+    // ==========================================
+
+  
+match /facilities/{facilityId} {
+
+  // Managers can access all facilities.
+  // Analysts can access active facilities.
+  // Staff and Stakeholders can access assigned facilities.
+
+  allow get: if canAccessFacility(facilityId);
+
+  allow list: if isManager()
+    || (
+      isAnalyst()
+      && resource.data.active == true
+    )
+    || (
+      (isStaff() || isStakeholder())
+      && activeUser()
+      && profile().facilityIds is list
+      && profile().facilityIds.hasAny([facilityId])
+    );
+
+  // Managers only.
+  allow create, update, delete: if isManager();
+}
+
+    // ==========================================
+    // 5. MASTER EQUIPMENT
+    // ==========================================
+
+    match /equipment/{id} {
+
+      allow read: if canReadScopedRecord();
+
+      allow create: if canCreateData()
+        && canCreateScopedRecord();
+
+      allow update: if canUpdateData()
+        && canUpdateScopedRecord();
+
+      allow delete: if isManager();
+    }
+
+
+    // ==========================================
+    // 6. ENERGY DATA
+    // ==========================================
+
+    match /energy_data/{id} {
+
+      allow read: if canReadScopedRecord();
+
+      allow create: if canCreateData()
+        && canCreateScopedRecord();
+
+      allow update: if canUpdateData()
+        && canUpdateScopedRecord();
+
+      allow delete: if isManager();
+    }
+
+
+    // ==========================================
+    // 7. EQUIPMENT ENERGY DATA
+    // ==========================================
+
+    match /equipment_energy_data/{id} {
+
+      allow read: if canReadScopedRecord();
+
+      allow create: if canCreateData()
+        && canCreateScopedRecord();
+
+      allow update: if canUpdateData()
+        && canUpdateScopedRecord();
+
+      allow delete: if isManager();
+    }
+
+
+    // ==========================================
+    // 8. COST DATA
+    // ==========================================
+
+    match /cost_data/{id} {
+
+      allow read: if canReadScopedRecord();
+
+      allow create: if canCreateData()
+        && canCreateScopedRecord();
+
+      allow update: if canUpdateData()
+        && canUpdateScopedRecord();
+
+      allow delete: if isManager();
+    }
+
+
+    // ==========================================
+    // 9. TARIFF DATA
+    // ==========================================
+
+    match /tariff_data/{id} {
+
+      allow read: if canReadScopedRecord();
+
+      allow create: if canCreateData()
+        && canCreateScopedRecord();
+
+      allow update: if canUpdateData()
+        && canUpdateScopedRecord();
+
+      allow delete: if isManager();
+    }
+
+
+    // ==========================================
+    // 10. ENVIRONMENTAL DATA
+    // ==========================================
+
+    match /environmental_data/{id} {
+
+      allow read: if canReadScopedRecord();
+
+      allow create: if canCreateData()
+        && canCreateScopedRecord();
+
+      allow update: if canUpdateData()
+        && canUpdateScopedRecord();
+
+      allow delete: if isManager();
+    }
+
+
+    // ==========================================
+    // 11. OPERATIONAL DATA
+    // ==========================================
+
+    match /operational_data/{id} {
+
+      allow read: if canReadScopedRecord();
+
+      allow create: if canCreateData()
+        && canCreateScopedRecord();
+
+      allow update: if canUpdateData()
+        && canUpdateScopedRecord();
+
+      allow delete: if isManager();
+    }
+
+
+    // ==========================================
+    // 12. ENERGY PREDICTION
+    // ==========================================
+
+    match /energy_prediction/{id} {
+
+      allow read: if canReadScopedRecord();
+
+      allow create: if canRunAnalysis()
+        && canCreateScopedRecord();
+
+      allow update: if canRunAnalysis()
+        && canUpdateScopedRecord();
+
+      allow delete: if isManager();
+    }
+
+
+    // ==========================================
+    // 13. ENERGY ANOMALY
+    // ==========================================
+
+    match /energy_anomaly/{id} {
+
+      allow read: if canReadScopedRecord();
+
+      allow create: if canRunAnalysis()
+        && canCreateScopedRecord();
+
+      allow update: if canRunAnalysis()
+        && canUpdateScopedRecord();
+
+      allow delete: if isManager();
+    }
+
+
+    // ==========================================
+    // 14. FEATURES IMPORTANCE (PCA)
+    // ==========================================
+
+    match /features_importance/{id} {
+
+      allow read: if canReadScopedRecord();
+
+      allow create: if canRunAnalysis()
+        && canCreateScopedRecord();
+
+      allow update: if canRunAnalysis()
+        && canUpdateScopedRecord();
+
+      allow delete: if isManager();
+    }
+
+
+    // ==========================================
+    // 15. SCENARIO ANALYSIS
+    // ==========================================
+
+    match /scenario_analysis/{id} {
+
+      allow read: if canReadScopedRecord();
+
+      allow create: if canRunAnalysis()
+        && canCreateScopedRecord();
+
+      allow update: if canRunAnalysis()
+        && canUpdateScopedRecord();
+
+      allow delete: if isManager();
+    }
+
+
+    // ==========================================
+    // 16. VISUALIZATION CONFIGURATION
+    // ==========================================
+
+    match /visualization_config/{id} {
+
+      allow read: if canReadScopedRecord();
+
+      allow create: if canRunAnalysis()
+        && canCreateScopedRecord();
+
+      allow update: if canRunAnalysis()
+        && canUpdateScopedRecord();
+
+      allow delete: if isManager();
+    }
+
+
+    // ==========================================
+    // 17. DATA PROCESSING LOG
+    // ==========================================
+
+    match /data_processing_log/{id} {
+
+      allow read: if canReadScopedRecord();
+
+      allow create: if canRunAnalysis()
+        && canCreateScopedRecord();
+
+      allow update: if canRunAnalysis()
+        && canUpdateScopedRecord();
+
+      allow delete: if isManager();
+    }
+
+
+    // ==========================================
+    // 18. EQUIPMENT ANALYSIS
+    // ==========================================
+
+    match /equipment_analysis/{id} {
+
+      allow read: if canReadScopedRecord();
+
+      allow create: if canRunAnalysis()
+        && canCreateScopedRecord();
+
+      allow update: if canRunAnalysis()
+        && canUpdateScopedRecord();
+
+      allow delete: if isManager();
+    }
+
+
+    // ==========================================
+    // 19. CORRELATION RESULTS
+    // ==========================================
+
+    match /correlation_result/{id} {
+
+      allow read: if canReadScopedRecord();
+
+      allow create: if canRunAnalysis()
+        && canCreateScopedRecord();
+
+      allow update: if canRunAnalysis()
+        && canUpdateScopedRecord();
+
+      allow delete: if isManager();
+    }
+
+
+    // ==========================================
+    // 20. CONSUMPTION STATISTICS
+    // ==========================================
+
+    match /consumption_statistics/{id} {
+
+      allow read: if canReadScopedRecord();
+
+      allow create: if canCreateData()
+        && canCreateScopedRecord();
+
+      allow update: if canUpdateData()
+        && canUpdateScopedRecord();
+
+      allow delete: if isManager();
+    }
+
+
+    // ==========================================
+    // 21. OCR DOCUMENTS
+    // ==========================================
+
+    // OCR uses camelCase fields such as facilityId.
+    // Keep this separate from the snake_case
+    // EnergyLens dataset collections.
 
     function canViewOCR() {
       return isManager() || isAnalyst() || isStaff();
@@ -59,156 +496,145 @@ service cloud.firestore {
       return isManager() || isStaff();
     }
 
-    // ==========================================
-    // USERS COLLECTION
-    // ==========================================
+    match /ocrDocuments/{id} {
 
-    match /users/{userId} {
+      // Manager, Analyst and Staff can view
+      // documents belonging to accessible facilities.
 
-      // Users can read their own profile.
-      // Managers can read all user profiles.
-      allow get: if isAuthenticated()
-        && (
-            request.auth.uid == userId
-            || isManager()
-        );
+      allow get, list: if canViewOCR()
+        && resource.data.keys().hasAny(["facilityId"])
+        && canAccessFacility(resource.data.facilityId);
 
-      allow list: if isManager();
+      // Manager and Staff can upload OCR documents.
 
-      // Only managers can create user profiles.
-      allow create: if isManager()
-        && request.resource.data.role in [
-          'manager',
-          'analyst',
-          'staff',
-          'stakeholder'
-        ]
-        && request.resource.data.active is bool;
-
-      // Only managers can update or deactivate accounts.
-      allow update: if isManager()
-        && request.resource.data.role in [
-          'manager',
-          'analyst',
-          'staff',
-          'stakeholder'
-        ]
-        && request.resource.data.active is bool;
-
-      allow delete: if isManager();
-    }
-
-    // ==========================================
-    // OCR DOCUMENTS COLLECTION
-    // ==========================================
-
-    match /ocrDocuments/{documentId} {
-
-      // Manager, Analyst and Staff can view OCR documents.
-      allow get, list: if canViewOCR();
-
-      // Only Manager and Staff can upload.
       allow create: if canUploadOCR()
         && request.resource.data.uploadedBy == request.auth.uid
-        && request.resource.data.status == 'review_required'
+        && request.resource.data.status == "review_required"
         && request.resource.data.facilityId is string
+        && canAccessFacility(request.resource.data.facilityId)
         && request.resource.data.fileName is string
         && request.resource.data.extractedData is map
         && request.resource.data.correctedData is map;
 
-      // Manager, Analyst and Staff: review only.
-      // This update cannot modify extracted or corrected data.
-      
-    allow update: if canViewOCR()
-    && request.resource.data.diff(resource.data)
-        .affectedKeys()
-        .hasOnly([
-        'reviewedBy',
-        'reviewedAt',
-        'updatedAt'
-        ])
-    && request.resource.data.reviewedBy == request.auth.uid;
+      // Review only.
 
-
-      // Manager and Staff: correction.
-      allow update: if canCorrectOCR()
+      allow update: if canViewOCR()
+        && canAccessFacility(resource.data.facilityId)
         && request.resource.data.diff(resource.data)
           .affectedKeys()
           .hasOnly([
-            'correctedData',
-            'correctedBy',
-            'correctedAt',
-            'status',
-            'reviewRequired',
-            'updatedAt'
+            "reviewedBy",
+            "reviewedAt",
+            "updatedAt"
+          ])
+        && request.resource.data.reviewedBy == request.auth.uid;
+
+      // Correction.
+
+      allow update: if canCorrectOCR()
+        && canAccessFacility(resource.data.facilityId)
+        && request.resource.data.diff(resource.data)
+          .affectedKeys()
+          .hasOnly([
+            "correctedData",
+            "correctedBy",
+            "correctedAt",
+            "status",
+            "reviewRequired",
+            "updatedAt"
           ])
         && request.resource.data.correctedBy == request.auth.uid
-        && request.resource.data.status == 'corrected';
+        && request.resource.data.status == "corrected";
 
-      // Manager and Staff: approval.
+      // Approval.
+
       allow update: if canApproveOCR()
+        && canAccessFacility(resource.data.facilityId)
         && request.resource.data.diff(resource.data)
           .affectedKeys()
           .hasOnly([
-            'status',
-            'reviewRequired',
-            'approvedBy',
-            'approvedAt',
-            'updatedAt'
+            "status",
+            "reviewRequired",
+            "approvedBy",
+            "approvedAt",
+            "updatedAt"
           ])
-        && request.resource.data.status == 'approved'
+        && request.resource.data.status == "approved"
         && request.resource.data.approvedBy == request.auth.uid
         && resource.data.status in [
-          'review_required',
-          'corrected'
+          "review_required",
+          "corrected"
         ];
 
-      // Manager and Staff: rejection.
+      // Rejection.
+
       allow update: if canCorrectOCR()
+        && canAccessFacility(resource.data.facilityId)
         && request.resource.data.diff(resource.data)
           .affectedKeys()
           .hasOnly([
-            'status',
-            'reviewRequired',
-            'rejectedBy',
-            'rejectionReason',
-            'rejectedAt',
-            'updatedAt'
+            "status",
+            "reviewRequired",
+            "rejectedBy",
+            "rejectionReason",
+            "rejectedAt",
+            "updatedAt"
           ])
-        && request.resource.data.status == 'rejected'
+        && request.resource.data.status == "rejected"
         && request.resource.data.rejectedBy == request.auth.uid
         && request.resource.data.rejectionReason is string;
 
-      // Only Manager can delete OCR metadata.
       allow delete: if isManager();
     }
 
+
     // ==========================================
-    // AUDIT LOGS COLLECTION
+    // 22. AUDIT LOGS
     // ==========================================
 
-    match /auditLogs/{logId} {
+    match /auditLogs/{id} {
 
       // Only Managers can read audit logs.
+
       allow get, list: if isManager();
 
-      // Authenticated users can create their own audit entries.
-      allow create: if isActiveUser()
+      // Authenticated active users can create
+      // their own audit entries.
+
+      allow create: if activeUser()
         && request.resource.data.userId == request.auth.uid
-        && request.resource.data.userRole == userProfile().role
+        && request.resource.data.userRole == profile().role
         && request.resource.data.action is string
         && request.resource.data.entityType is string;
 
       // Audit logs cannot be modified or deleted.
+
       allow update, delete: if false;
     }
+     
+// ==========================================
+// FEATURE IMPORTANCE COLLECTION
+// ==========================================
+
+match /features_importance/{featureId} {
+
+  // Managers and Analysts can view PCA results.
+  allow get, list: if isManager() || isAnalyst();
+
+  // Managers and Staff can create or update records.
+  allow create, update: if isManager() || isStaff();
+
+  // Only Managers can delete records.
+  allow delete: if isManager();
+}
 
     // ==========================================
-    // DEFAULT DENY
+    // 23. DEFAULT DENY
     // ==========================================
 
     match /{document=**} {
       allow read, write: if false;
     }
+
   }
 }
