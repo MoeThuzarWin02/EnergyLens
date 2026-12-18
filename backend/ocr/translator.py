@@ -1,4 +1,9 @@
 
+
+import os
+
+os.environ["ARGOS_CHUNK_TYPE"] = "MINISBD"
+
 import re
 import argostranslate.translate
 
