@@ -40,3 +40,8 @@ Thumbs.db
 uploads/
 storage/
 *.log
+
+# Local backup files
+*.backup
+*.auth-backup
+*.cache-backup
