@@ -1,10 +1,13 @@
-﻿from fastapi import Depends, HTTPException, status
+from fastapi import Depends, HTTPException, status
 from fastapi.security import HTTPBearer, HTTPAuthorizationCredentials
 
 from firebase_admin import auth
 
 from services.firebase_service import db
 
+import logging
+
+logger = logging.getLogger(__name__)
 
 security = HTTPBearer(auto_error=False)
 
@@ -57,6 +60,7 @@ OCR_PERMISSIONS = {
 }
 
 
+
 async def get_current_user(
     credentials: HTTPAuthorizationCredentials = Depends(security)
 ):
@@ -68,6 +72,7 @@ async def get_current_user(
             detail="Authentication token is required."
         )
 
+    # Step 1: Verify Firebase authentication token
     try:
         decoded_token = auth.verify_id_token(
             credentials.credentials,
@@ -82,26 +87,45 @@ async def get_current_user(
             detail="Invalid or expired authentication token."
         )
 
-    user_snapshot = (
-        db.collection("users")
-        .document(uid)
-        .get()
-    )
+    # Step 2: Retrieve user profile from Firestore
+    try:
+        user_snapshot = (
+            db.collection("users")
+            .document(uid)
+            .get()
+        )
 
+    except Exception as error:
+                    logger.exception(
+                        "Firestore user profile retrieval failed for UID: %s",
+                        uid
+                    )
+    
+                    raise HTTPException(
+                        status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                        detail=(
+                            "Authentication service is temporarily unavailable. "
+                            "Please try again later."
+                        )
+                    ) from error
+
+    # Step 3: Verify user profile
     if not user_snapshot.exists:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="EnergyLens user profile not found."
         )
 
-    profile = user_snapshot.to_dict()
+    profile = user_snapshot.to_dict() or {}
 
+    # Step 4: Verify account status
     if profile.get("active") is not True:
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="Your EnergyLens account is inactive."
         )
 
+    # Step 5: Verify assigned role
     role = profile.get("role")
 
     if role not in VALID_ROLES:

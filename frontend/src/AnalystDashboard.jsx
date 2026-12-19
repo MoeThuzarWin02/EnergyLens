@@ -110,6 +110,18 @@ const NAV_ITEMS = [
   { label: "OCR Review", icon: FileSearch },
 ];
 const PREDICTION_PAGE_SIZE = 10;
+const PCA_FACILITY_COLORS = [
+  "#3286c5",
+  "#159b83",
+  "#9566c5",
+  "#e69a38",
+  "#df6680",
+  "#438f91",
+  "#6479c8",
+  "#b47a49",
+  "#6b9d55",
+  "#ad659d",
+];
 
 
 const PCAExplorer = ({ pcaData }) => {
@@ -120,6 +132,32 @@ const PCAExplorer = ({ pcaData }) => {
   );
 
   const [plotMode, setPlotMode] = useState("facility");
+  // Interactive X and Y principal component selectors
+const availableComponents = Math.min(5, maxComponents);
+
+const [xComponent, setXComponent] = useState(1);
+const [yComponent, setYComponent] = useState(2);
+
+// Keep facility colours consistent across both viewing modes.
+const facilityIds = [
+  ...new Set([
+    ...(pcaData.facilityScores || []).map(
+      (item) => item.facilityId
+    ),
+    ...(pcaData.scatterPoints || []).map(
+      (item) => item.facilityId
+    ),
+  ]),
+].sort();
+
+const facilityColors = Object.fromEntries(
+  facilityIds.map((id, index) => [
+    id,
+    PCA_FACILITY_COLORS[
+      index % PCA_FACILITY_COLORS.length
+    ],
+  ])
+);
 
   const retainedVariance = pcaData.components
     .slice(0, retainedComponents)
@@ -127,10 +165,27 @@ const PCAExplorer = ({ pcaData }) => {
 
   const informationLost = Math.max(0, 100 - retainedVariance);
 
-  const chartData =
-    plotMode === "facility"
-      ? (pcaData.facilityScores || [])
-      : (pcaData.scatterPoints || []);
+  const sourceChartData =
+  plotMode === "facility"
+    ? (pcaData.facilityScores || [])
+    : (pcaData.scatterPoints || []);
+
+// Read the existing PCA scores without recalculating PCA.
+const chartData = sourceChartData.map((point) => ({
+  ...point,
+
+  plotX: Number(
+    point.componentScores?.[xComponent - 1] ??
+    point[`pc${xComponent}`] ??
+    0
+  ),
+
+  plotY: Number(
+    point.componentScores?.[yComponent - 1] ??
+    point[`pc${yComponent}`] ??
+    0
+  ),
+}));
 
   const progressValue = Math.min(
     100,
@@ -175,6 +230,48 @@ const PCAExplorer = ({ pcaData }) => {
               </button>
             </div>
 
+            <div className="pca-component-selectors">
+
+  <label>
+    X Axis
+    <select
+      value={xComponent}
+      onChange={(e) =>
+        setXComponent(Number(e.target.value))
+      }
+    >
+      {Array.from(
+        { length: availableComponents },
+        (_, index) => index + 1
+      ).map((pc) => (
+        <option key={pc} value={pc}>
+          PC{pc}
+        </option>
+      ))}
+    </select>
+  </label>
+
+  <label>
+    Y Axis
+    <select
+      value={yComponent}
+      onChange={(e) =>
+        setYComponent(Number(e.target.value))
+      }
+    >
+      {Array.from(
+        { length: availableComponents },
+        (_, index) => index + 1
+      ).map((pc) => (
+        <option key={pc} value={pc}>
+          PC{pc}
+        </option>
+      ))}
+    </select>
+  </label>
+
+</div>
+
             <div className="pca-chart-meta">
               <span className="pca-chart-dot" />
               {chartData.length.toLocaleString()} observations
@@ -198,36 +295,36 @@ const PCAExplorer = ({ pcaData }) => {
                 />
 
                 <XAxis
-                  type="number"
-                  dataKey="pc1"
-                  name="PC1"
-                  tick={{ fill: "#8190a3", fontSize: 11 }}
-                  tickLine={false}
-                  axisLine={{ stroke: "#dce5ee" }}
-                  label={{
-                    value: "Principal Component 1",
-                    position: "insideBottom",
-                    offset: -14,
-                    fill: "#60758d",
-                    fontSize: 12,
-                  }}
-                />
+  type="number"
+  dataKey="plotX"
+  name={`PC${xComponent}`}
+  tick={{ fill: "#8190a3", fontSize: 11 }}
+  tickLine={false}
+  axisLine={{ stroke: "#dce5ee" }}
+  label={{
+    value: `Principal Component ${xComponent}`,
+    position: "insideBottom",
+    offset: -14,
+    fill: "#60758d",
+    fontSize: 12,
+  }}
+/>
 
-                <YAxis
-                  type="number"
-                  dataKey="pc2"
-                  name="PC2"
-                  tick={{ fill: "#8190a3", fontSize: 11 }}
-                  tickLine={false}
-                  axisLine={{ stroke: "#dce5ee" }}
-                  label={{
-                    value: "Principal Component 2",
-                    angle: -90,
-                    position: "insideLeft",
-                    fill: "#60758d",
-                    fontSize: 12,
-                  }}
-                />
+<YAxis
+  type="number"
+  dataKey="plotY"
+  name={`PC${yComponent}`}
+  tick={{ fill: "#8190a3", fontSize: 11 }}
+  tickLine={false}
+  axisLine={{ stroke: "#dce5ee" }}
+  label={{
+    value: `Principal Component ${yComponent}`,
+    angle: -90,
+    position: "insideLeft",
+    fill: "#60758d",
+    fontSize: 12,
+  }}
+/>
 
                 <ZAxis range={[60, 60]} />
 
@@ -248,27 +345,35 @@ const PCAExplorer = ({ pcaData }) => {
                   labelFormatter={() => "PCA Observation"}
                 />
 
-                <Scatter
-                  name={
-                    plotMode === "facility"
-                      ? "Facility"
-                      : "Hourly Observation"
-                  }
-                  data={chartData}
-                  fill="#3286c5"
-                  fillOpacity={
-                    plotMode === "facility" ? 0.85 : 0.42
-                  }
-                />
+                {facilityIds.map((facilityId) => {
+                  const facilityPoints = chartData.filter(
+                    (point) => point.facilityId === facilityId
+                  );
+
+                  if (!facilityPoints.length) return null;
+
+                  return (
+                    <Scatter
+                      key={facilityId}
+                      name={facilityId}
+                      data={facilityPoints}
+                      fill={facilityColors[facilityId]}
+                      fillOpacity={
+                        plotMode === "facility" ? 0.9 : 0.55
+                      }
+                    />
+                  );
+                })}
 
               </ScatterChart>
             </ResponsiveContainer>
           </div>
 
           <div className="pca-chart-caption">
-            Each point represents an observation projected
-            onto the first two principal components.
-          </div>
+  Each point represents an observation projected
+  onto PC{xComponent} and PC{yComponent}.
+  Colours distinguish individual facilities.
+</div>
 
         </div>
 
@@ -561,18 +666,11 @@ export default function AnalystDashboard({ user, onLogout, onSavePhoto }) {
   const [predictionPage, setPredictionPage] = useState(1);
 
 // Energy Predictions - Facility Filter States
-const [predictionFacilities, setPredictionFacilities] = useState([]);
-
-const [predictionFacilitiesLoading, setPredictionFacilitiesLoading] =
-  useState(false);
-
-const [predictionFacilitiesError, setPredictionFacilitiesError] =
-  useState("");
-
-
-  const [pcaData, setPcaData] = useState(null);
-  const [pcaLoading, setPcaLoading] = useState(true);
-  const [pcaError, setPcaError] = useState("");
+  // PCA Analysis state
+const [pcaData, setPcaData] = useState(null);
+const [pcaLoading, setPcaLoading] = useState(false);
+const [pcaError, setPcaError] = useState("");
+const [pcaLoaded, setPcaLoaded] = useState(false);
 
   const [overviewData, setOverviewData] = useState({
     facilities: [],
@@ -968,12 +1066,27 @@ console.log("======================================");
     };
   }, [user?.uid]);
 
+// -------------------------------------
+// LOAD PCA ONLY WHEN PAGE IS OPENED
+// -------------------------------------
+
 useEffect(() => {
   let isMounted = true;
 
   async function loadPCAData() {
+
+    // Load PCA only when the analyst opens this page.
+    if (activePage !== "PCA Analysis") {
+      return;
+    }
+
     if (!user?.uid) {
       setPcaLoading(false);
+      return;
+    }
+
+    // Avoid retrieving PCA repeatedly.
+    if (pcaLoaded) {
       return;
     }
 
@@ -981,23 +1094,27 @@ useEffect(() => {
       setPcaLoading(true);
       setPcaError("");
 
-      console.log("PCA: Starting Firestore data retrieval...");
+      console.log("PCA: Starting data retrieval...");
 
       const result = await getPCAResults();
 
-      console.log("PCA: Retrieved results:", result);
-
       if (isMounted) {
         setPcaData(result);
+        setPcaLoaded(true);
+
+        console.log("PCA: Results loaded successfully.");
       }
+
     } catch (error) {
       console.error("PCA loading error:", error);
 
       if (isMounted) {
         setPcaError(
-          error?.message || "Unable to calculate PCA results."
+          error?.message ||
+          "Unable to calculate PCA results."
         );
       }
+
     } finally {
       if (isMounted) {
         setPcaLoading(false);
@@ -1010,45 +1127,8 @@ useEffect(() => {
   return () => {
     isMounted = false;
   };
-}, [user?.uid]);
 
-useEffect(() => {
-  let cancelled = false;
-
-  const loadPredictionFacilities = async () => {
-    try {
-      setPredictionFacilitiesLoading(true);
-      setPredictionFacilitiesError("");
-
-      const facilities = await getAllFacilities();
-
-      if (!cancelled) {
-        setPredictionFacilities(
-          facilities.filter((facility) => facility.active === true)
-        );
-      }
-    } catch (error) {
-      console.error("Load prediction facilities error:", error);
-
-      if (!cancelled) {
-        setPredictionFacilitiesError(
-          "Unable to load facilities."
-        );
-      }
-    } finally {
-      if (!cancelled) {
-        setPredictionFacilitiesLoading(false);
-      }
-    }
-  };
-
-  loadPredictionFacilities();
-
-  return () => {
-    cancelled = true;
-  };
-}, []);
-
+}, [activePage, user?.uid, pcaLoaded]);
 
   const totalEnergy = useMemo(
     () =>
@@ -2433,11 +2513,11 @@ const renderPredictions = () => {
               setPredictionFacilityFilter(event.target.value);
               setPredictionPage(1);
             }}
-            disabled={predictionFacilitiesLoading}
+            disabled={overviewLoading}
           >
             <option value="all">All Facilities</option>
 
-            {predictionFacilities.map((facility) => (
+            {overviewData.facilities.map((facility) => (
               <option
                 key={facility.facilityId}
                 value={facility.facilityId}
@@ -2446,16 +2526,6 @@ const renderPredictions = () => {
               </option>
             ))}
           </select>
-
-          {predictionFacilitiesLoading && (
-            <small>Loading facilities...</small>
-          )}
-
-          {predictionFacilitiesError && (
-            <small role="alert">
-              {predictionFacilitiesError}
-            </small>
-          )}
 
         </div>
 

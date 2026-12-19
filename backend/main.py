@@ -1,6 +1,6 @@
 ﻿from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-
+from routers.pca_router import router as pca_router
 from routers.ocr_router import router as ocr_router
 
 
@@ -26,7 +26,7 @@ app.add_middleware(
 
 
 app.include_router(ocr_router)
-
+app.include_router(pca_router)
 
 @app.get("/")
 async def home():
