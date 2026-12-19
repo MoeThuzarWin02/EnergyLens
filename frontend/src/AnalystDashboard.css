@@ -652,12 +652,13 @@
 
 .analyst-chart {
   width: 100%;
-  height: 250px;
+  height: 300px;
   min-width: 0;
 }
 
 .analyst-chart.large {
-  height: 310px;
+  height: 300px;
+  padding-bottom: 2px;
 }
 
 .analyst-chart .recharts-text {
@@ -1408,4 +1409,1486 @@
 .analyst-status-badge.pending {
   background: #fef3c7;
   color: #b45309;
+}
+
+
+/* =====================================================
+   ENERGYLENS - MODERN SIMULATION DASHBOARD
+   Scoped exclusively to the Simulation page
+===================================================== */
+
+.analyst-simulation-page {
+  --sim-navy: #102b49;
+  --sim-blue: #287fbd;
+  --sim-teal: #159b82;
+  --sim-muted: #8190a3;
+
+  width: 100%;
+  min-width: 0;
+  color: var(--sim-navy);
+}
+
+/* Page heading */
+
+.analyst-simulation-page .analyst-page-heading {
+  align-items: center;
+  margin-bottom: 25px;
+}
+
+.analyst-simulation-page .analyst-eyebrow {
+  color: #168f9b;
+  font-size: 10px;
+  letter-spacing: 1.8px;
+}
+
+.analyst-simulation-page .analyst-page-heading h1 {
+  font-size: clamp(26px, 2.5vw, 34px);
+  font-weight: 800;
+  letter-spacing: -1.2px;
+}
+
+.analyst-simulation-page .analyst-page-heading p {
+  font-size: 13px;
+}
+
+/* Information banner */
+
+.analyst-simulation-page .analyst-info-banner {
+  padding: 14px 17px;
+  border: 1px solid #dceaf7;
+  border-left: 4px solid #368fc4;
+  border-radius: 12px;
+  background: linear-gradient(
+    105deg,
+    #edf6fd,
+    #f7fbff
+  );
+  box-shadow: 0 4px 15px rgba(29, 77, 119, 0.04);
+}
+
+/* Main panels */
+
+.analyst-simulation-page .analyst-panel {
+  position: relative;
+  margin-bottom: 20px;
+  padding: 23px;
+  border: 1px solid #e6edf4;
+  border-radius: 16px;
+  background: #ffffff;
+  box-shadow: 0 5px 22px rgba(30, 58, 91, 0.055);
+  transition:
+    box-shadow 0.25s ease,
+    transform 0.25s ease;
+}
+
+.analyst-simulation-page .analyst-panel:hover {
+  box-shadow: 0 9px 28px rgba(30, 58, 91, 0.09);
+}
+
+.analyst-simulation-page .analyst-panel-heading {
+  margin-bottom: 20px;
+}
+
+.analyst-simulation-page .analyst-panel-heading h3 {
+  color: #183653;
+  font-size: 15px;
+  font-weight: 780;
+  letter-spacing: -0.25px;
+}
+
+.analyst-simulation-page .analyst-panel-heading p {
+  font-size: 11px;
+}
+
+/* Scenario configuration */
+
+.analyst-simulation-page .analyst-simulation-control {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px 20px;
+  align-items: center;
+}
+
+.analyst-simulation-page .analyst-simulation-control label {
+  color: #50647c;
+  font-size: 11px;
+  font-weight: 750;
+}
+
+.analyst-simulation-page .analyst-simulation-control select {
+  width: 100%;
+  min-width: 0;
+  height: 44px;
+  padding: 0 13px;
+  border: 1px solid #dce6ef;
+  border-radius: 9px;
+  outline: none;
+  background: #f9fbfd;
+  color: #203b58;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 600;
+  transition: all 0.2s ease;
+}
+
+.analyst-simulation-page .analyst-simulation-control select:focus {
+  border-color: #398fc4;
+  background: #ffffff;
+  box-shadow: 0 0 0 3px rgba(57, 143, 196, 0.12);
+}
+
+.analyst-simulation-page .analyst-simulation-control > strong {
+  grid-column: 1 / -1;
+  color: #168f9b;
+  font-size: 31px;
+  font-weight: 850;
+  letter-spacing: -1px;
+}
+
+.analyst-simulation-page .analyst-simulation-control input[type="range"] {
+  grid-column: 1 / -1;
+  height: 8px;
+  margin: 4px 0;
+  accent-color: #168f9b;
+}
+
+.analyst-simulation-page .analyst-range-labels {
+  grid-column: 1 / -1;
+  margin-top: -5px;
+  color: #91a0b0;
+}
+
+/* KPI cards */
+
+.analyst-simulation-page .analyst-stats-grid {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 16px;
+  margin-bottom: 22px;
+}
+
+.analyst-simulation-page .analyst-stat-card {
+  position: relative;
+  min-height: 155px;
+  overflow: hidden;
+  padding: 21px;
+  border: 1px solid #e8eef4;
+  border-radius: 15px;
+  background: linear-gradient(
+    145deg,
+    #ffffff 45%,
+    #f5f9fd
+  );
+  box-shadow: 0 5px 18px rgba(30, 58, 91, 0.055);
+  transition:
+    transform 0.25s ease,
+    box-shadow 0.25s ease;
+}
+
+.analyst-simulation-page .analyst-stat-card::after {
+  position: absolute;
+  right: -23px;
+  bottom: -36px;
+  width: 105px;
+  height: 105px;
+  border-radius: 50%;
+  background: rgba(50, 132, 190, 0.045);
+  content: "";
+  pointer-events: none;
+}
+
+.analyst-simulation-page .analyst-stat-card:hover {
+  transform: translateY(-5px);
+  box-shadow: 0 12px 26px rgba(35, 80, 121, 0.12);
+}
+
+.analyst-simulation-page .analyst-stat-icon {
+  width: 43px;
+  height: 43px;
+  margin-bottom: 15px;
+  border-radius: 12px;
+  background: #eaf4fc;
+  color: #287fbd;
+}
+
+.analyst-simulation-page .analyst-stat-card:nth-child(2)
+.analyst-stat-icon {
+  background: #e6f7f0;
+  color: #159b82;
+}
+
+.analyst-simulation-page .analyst-stat-card:nth-child(3)
+.analyst-stat-icon {
+  background: #f0ecfc;
+  color: #7959bd;
+}
+
+.analyst-simulation-page .analyst-stat-card:nth-child(4)
+.analyst-stat-icon {
+  background: #fff3e7;
+  color: #cf8a35;
+}
+
+.analyst-simulation-page .analyst-stat-value {
+  position: relative;
+  z-index: 1;
+  color: #183653;
+  font-size: clamp(18px, 1.65vw, 25px);
+  font-weight: 850;
+  letter-spacing: -0.8px;
+}
+
+.analyst-simulation-page .analyst-stat-label {
+  position: relative;
+  z-index: 1;
+  margin-top: 7px;
+  color: #405871;
+  font-size: 11px;
+  font-weight: 750;
+}
+
+.analyst-simulation-page .analyst-stat-description {
+  position: relative;
+  z-index: 1;
+  color: #8b9bad;
+  font-size: 10px;
+}
+
+/* Scenario result */
+
+.analyst-simulation-page .analyst-scenario-result {
+  padding: 20px;
+  border: 1px solid #ccecdf;
+  border-radius: 13px;
+  background: linear-gradient(
+    120deg,
+    #edf9f4,
+    #f8fcfa
+  );
+}
+
+.analyst-simulation-page .analyst-scenario-result > svg {
+  width: 27px;
+  height: 27px;
+}
+
+.analyst-simulation-page .analyst-scenario-result strong {
+  color: #137c60;
+  font-size: 13px;
+  font-weight: 800;
+}
+
+.analyst-simulation-page .analyst-scenario-result p {
+  color: #547b6d;
+  font-size: 13px;
+  line-height: 1.8;
+}
+
+/* Charts */
+
+.analyst-simulation-page .recharts-cartesian-grid line {
+  stroke: #edf1f5;
+}
+
+.analyst-simulation-page .recharts-text {
+  fill: #8493a5;
+  font-size: 13px;
+}
+
+.analyst-simulation-page .recharts-legend-item-text {
+  color: #50647c !important;
+  font-size: 13px;
+}
+
+.analyst-simulation-page .recharts-tooltip-wrapper {
+  outline: none;
+}
+
+.analyst-simulation-page .recharts-bar-rectangle {
+  transition: opacity 0.2s ease;
+}
+
+.analyst-simulation-page .recharts-bar-rectangle:hover {
+  opacity: 0.82;
+}
+
+/* Responsive */
+
+@media (max-width: 1150px) {
+  .analyst-simulation-page .analyst-stats-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 760px) {
+  .analyst-simulation-page .analyst-panel {
+    padding: 17px;
+    border-radius: 13px;
+  }
+
+  .analyst-simulation-page .analyst-simulation-control {
+    grid-template-columns: 1fr;
+    gap: 10px;
+  }
+
+  .analyst-simulation-page .analyst-simulation-control > strong {
+    font-size: 27px;
+  }
+
+  .analyst-simulation-page .analyst-stats-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+
+  .analyst-simulation-page .analyst-stat-card {
+    min-height: 135px;
+    padding: 14px;
+  }
+
+  .analyst-simulation-page .analyst-stat-value {
+    font-size: 18px;
+  }
+}
+
+@media (max-width: 420px) {
+  .analyst-simulation-page .analyst-stats-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+
+/* Simulation configuration field redesign */
+
+.analyst-simulation-page .analyst-simulation-control {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18px;
+}
+
+.analyst-simulation-page .simulation-field {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  min-width: 0;
+  padding: 15px;
+  border: 1px solid #dce9f5;
+  border-radius: 12px;
+  background: linear-gradient(145deg, #f4f9ff, #ffffff);
+  transition: border-color 0.2s, box-shadow 0.2s;
+}
+
+.analyst-simulation-page .simulation-field:focus-within {
+  border-color: #328bc5;
+  box-shadow: 0 0 0 3px rgba(50, 139, 197, 0.10);
+}
+
+.analyst-simulation-page .simulation-field label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: #2479b4;
+  font-size: 13px;
+  font-weight: 750;
+}
+
+.analyst-simulation-page .simulation-field label svg {
+  color: #168f9b;
+}
+
+.analyst-simulation-page .simulation-field select {
+  width: 100%;
+  height: 42px;
+  padding: 0 12px;
+  border: 1px solid #d7e5f1;
+  border-radius: 8px;
+  background: #ffffff;
+  color: #183f60;
+  font-size: 13px;
+  font-weight: 650;
+}
+
+.analyst-simulation-page .simulation-field select:focus {
+  outline: none;
+  border-color: #328bc5;
+}
+
+@media (max-width: 760px) {
+  .analyst-simulation-page .analyst-simulation-control {
+    grid-template-columns: 1fr;
+  }
+}
+.simulation-summary-toggle {
+  margin: 18px 0;
+}
+
+.simulation-summary-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 12px 20px;
+  background: #eaf4fb;
+  color: #2879a9;
+  border: 1px solid #c9e0ef;
+  border-radius: 10px;
+  font-size: 14px;
+  font-weight: 650;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.simulation-summary-button:hover {
+  background: #d9ebf7;
+  border-color: #8bbbd8;
+}
+
+.simulation-summary-button:focus-visible {
+  outline: 3px solid #9ac9e5;
+  outline-offset: 2px;
+}
+/* Simulation Scenario Summary - Blue Theme */
+.analyst-simulation-page .analyst-scenario-result {
+  background: #eff7fd;
+  border: 1px solid #c9e2f3;
+  border-radius: 12px;
+}
+
+.analyst-simulation-page .analyst-scenario-result > svg {
+  color: #2879a9;
+}
+
+.analyst-simulation-page .analyst-scenario-result strong {
+  color: #21658f;
+}
+
+.analyst-simulation-page .analyst-scenario-result p {
+  color: #526f85;
+}
+
+/* ENERGY PREDICTIONS PAGINATION */
+
+.analyst-pagination {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+  margin-top: 18px;
+  padding-top: 16px;
+  border-top: 1px solid #e5eaf0;
+}
+
+.analyst-pagination-info {
+  color: #64748b;
+  font-size: 13px;
+}
+
+.analyst-pagination-controls {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.analyst-pagination-controls button {
+  padding: 8px 16px;
+  border: 1px solid #dbe3ec;
+  border-radius: 8px;
+  background: #ffffff;
+  color: #164b78;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.2s ease;
+}
+
+.analyst-pagination-controls button:hover:not(:disabled) {
+  background: #f1f6fb;
+  border-color: #397eb8;
+}
+
+.analyst-pagination-controls button:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.analyst-pagination-controls span {
+  color: #475569;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+@media (max-width: 640px) {
+  .analyst-pagination {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  .analyst-pagination-controls {
+    width: 100%;
+    justify-content: space-between;
+  }
+}
+.sidebar-brand {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 10px;
+}
+
+.sidebar-brand-logo {
+  width: 48px;
+  height: 48px;
+  object-fit: contain;
+  flex-shrink: 0;
+}
+
+.sidebar-brand-text h2 {
+  margin: 0;
+  color: #ffffff;
+  font-size: 21px;
+  font-weight: 800;
+}
+
+.sidebar-brand-text span {
+  display: block;
+  margin-top: 3px;
+  color: #a8bfd4;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 1.5px;
+}
+
+/* =====================================================
+   ENERGY PREDICTIONS - MORUX ANALYTICAL REDESIGN
+===================================================== */
+
+.analyst-predictions-page {
+  width: 100%;
+  min-width: 0;
+  color: #172b4d;
+}
+
+/* FILTER TOOLBAR */
+
+.prediction-filter-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 22px;
+  margin-bottom: 22px;
+  padding: 21px 23px;
+  border: 1px solid #e4ebf3;
+  border-radius: 14px;
+  background: #ffffff;
+  box-shadow: 0 5px 20px rgba(26, 48, 78, 0.045);
+}
+
+.prediction-filter-copy {
+  flex: 1;
+  min-width: 0;
+}
+
+.prediction-filter-copy > span {
+  color: #3286bb;
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: 1.4px;
+}
+
+.prediction-filter-copy h2 {
+  margin: 7px 0 4px;
+  color: #183653;
+  font-size: 17px;
+  font-weight: 800;
+}
+
+.prediction-filter-copy p {
+  margin: 0;
+  color: #8291a3;
+  font-size: 11px;
+}
+
+.prediction-filter-control {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 260px;
+  flex-shrink: 0;
+}
+
+.prediction-filter-control label {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: #40566f;
+  font-size: 11px;
+  font-weight: 750;
+}
+
+.prediction-filter-control label svg {
+  color: #3286bb;
+}
+
+.prediction-filter-control select {
+  width: 100%;
+  height: 43px;
+  padding: 0 13px;
+  border: 1px solid #dce6ef;
+  border-radius: 9px;
+  outline: none;
+  background: #f8fafc;
+  color: #203b58;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.prediction-filter-control select:focus {
+  border-color: #3286bb;
+  background: #ffffff;
+  box-shadow: 0 0 0 3px rgba(50, 134, 187, 0.1);
+}
+
+.prediction-filter-control small {
+  color: #b45309;
+  font-size: 10px;
+}
+
+.prediction-record-count {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-width: 85px;
+  padding: 11px 14px;
+  border-radius: 10px;
+  background: #edf5fb;
+}
+
+.prediction-record-count span {
+  color: #7890a7;
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 1px;
+}
+
+.prediction-record-count strong {
+  margin-top: 4px;
+  color: #216b9e;
+  font-size: 21px;
+  font-weight: 850;
+}
+
+/* KPI CARDS */
+
+.analyst-predictions-page .analyst-stats-grid {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 13px;
+  margin-bottom: 20px;
+}
+
+.analyst-predictions-page .analyst-stat-card {
+  min-height: 150px;
+  padding: 17px;
+  border-radius: 13px;
+  transition: transform 0.2s ease, box-shadow 0.2s ease;
+}
+
+.analyst-predictions-page .analyst-stat-card:hover {
+  transform: translateY(-3px);
+  box-shadow: 0 10px 25px rgba(26, 48, 78, 0.09);
+}
+
+.analyst-predictions-page .analyst-stat-icon {
+  width: 39px;
+  height: 39px;
+  border-radius: 11px;
+}
+
+.analyst-predictions-page .analyst-stat-value {
+  font-size: clamp(17px, 1.5vw, 22px);
+  font-weight: 850;
+}
+
+.analyst-predictions-page .analyst-stat-label {
+  font-size: 11px;
+}
+
+.analyst-predictions-page .analyst-stat-description {
+  font-size: 9px;
+  line-height: 1.5;
+}
+
+/* REPORTING PERIOD STRIP */
+
+.prediction-context-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 14px;
+  margin-bottom: 21px;
+  padding: 14px 18px;
+  border: 1px solid #dceaf5;
+  border-radius: 11px;
+  background: #f1f7fc;
+}
+
+.prediction-context-strip > div {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: #52718b;
+  font-size: 11px;
+}
+
+.prediction-context-strip svg {
+  flex-shrink: 0;
+  color: #3286bb;
+}
+
+.prediction-context-strip strong {
+  margin-left: 5px;
+  color: #1f567f;
+  font-weight: 800;
+}
+
+/* CHART GRID */
+
+.prediction-chart-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 17px;
+  margin-bottom: 20px;
+  align-items: stretch;
+}
+
+.analyst-predictions-page .prediction-chart-grid .analyst-panel {
+  height: 100%;
+  min-width: 0;
+  margin-bottom: 0;
+  padding: 19px;
+  border-radius: 13px;
+}
+
+.analyst-predictions-page .prediction-chart-grid
+.analyst-panel-heading h3 {
+  color: #203c59;
+  font-size: 13px;
+  font-weight: 800;
+}
+
+.analyst-predictions-page .prediction-chart-grid
+.analyst-panel-heading p {
+  font-size: 10px;
+  line-height: 1.6;
+}
+
+.analyst-predictions-page .prediction-chart {
+  height: 270px;
+  min-width: 0;
+}
+
+.analyst-predictions-page .prediction-chart .recharts-text {
+  fill: #8190a3;
+  font-size: 10px;
+}
+
+.analyst-predictions-page .prediction-chart
+.recharts-legend-item-text {
+  color: #52677d !important;
+  font-size: 11px;
+}
+
+.prediction-empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 230px;
+  padding: 20px;
+  color: #8998a9;
+  text-align: center;
+  font-size: 12px;
+}
+
+/* TABLES */
+
+.analyst-predictions-page .analyst-table th {
+  padding: 13px;
+  background: #f5f8fc;
+  color: #647b91;
+  font-size: 10px;
+}
+
+.analyst-predictions-page .analyst-table td {
+  padding: 14px 13px;
+  font-size: 11px;
+}
+
+.analyst-predictions-page .analyst-table tbody tr {
+  transition: background 0.15s ease;
+}
+
+.analyst-predictions-page .analyst-table tbody tr:hover {
+  background: #f3f8fc;
+}
+
+.analyst-predictions-page .analyst-table td strong {
+  color: #245f8b;
+  font-weight: 800;
+}
+
+/* STATUS */
+
+.analyst-predictions-page .analyst-status-badge {
+  padding: 6px 10px;
+  font-size: 10px;
+}
+
+/* PAGINATION */
+
+.analyst-predictions-page .analyst-pagination {
+  margin-top: 19px;
+  padding-top: 17px;
+}
+
+.analyst-predictions-page .analyst-pagination-controls button {
+  min-width: 82px;
+  font-family: inherit;
+  font-weight: 700;
+}
+
+.analyst-predictions-page .analyst-pagination-controls button:hover:not(:disabled) {
+  transform: translateY(-1px);
+}
+
+/* RESPONSIVE */
+
+@media (max-width: 1250px) {
+  .analyst-predictions-page .analyst-stats-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 900px) {
+  .prediction-filter-bar {
+    flex-wrap: wrap;
+  }
+
+  .prediction-filter-copy {
+    flex-basis: 100%;
+  }
+
+  .prediction-filter-control {
+    flex: 1;
+    width: auto;
+  }
+
+  .prediction-chart-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 760px) {
+  .analyst-predictions-page .analyst-stats-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .prediction-filter-bar {
+    align-items: stretch;
+    padding: 17px;
+  }
+
+  .prediction-filter-control {
+    flex-basis: 100%;
+  }
+
+  .prediction-record-count {
+    flex-direction: row;
+    justify-content: space-between;
+    width: 100%;
+    padding: 10px 13px;
+  }
+
+  .prediction-record-count strong {
+    margin: 0;
+  }
+
+  .prediction-context-strip {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .analyst-predictions-page .prediction-chart {
+    height: 250px;
+  }
+}
+
+@media (max-width: 420px) {
+  .analyst-predictions-page .analyst-stats-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .prediction-filter-copy h2 {
+    font-size: 15px;
+  }
+
+  .analyst-predictions-page .prediction-chart {
+    height: 230px;
+  }
+}
+
+/* =====================================================
+   MORUX ENERGYLENS — PCA ANALYTICS REDESIGN
+   Scoped exclusively to PCA Analysis
+===================================================== */
+
+.analyst-pca-page {
+  --pca-navy: #173653;
+  --pca-blue: #327fba;
+  --pca-teal: #159b83;
+  --pca-muted: #8190a3;
+
+  width: 100%;
+  min-width: 0;
+  color: var(--pca-navy);
+}
+
+.analyst-pca-page .analyst-page-heading {
+  align-items: flex-end;
+  margin-bottom: 25px;
+}
+
+.analyst-pca-page .analyst-page-heading h1 {
+  font-size: clamp(25px, 2.5vw, 33px);
+  font-weight: 800;
+  letter-spacing: -1px;
+}
+
+.analyst-pca-page .analyst-page-heading p {
+  font-size: 13px;
+  max-width: 650px;
+}
+
+/* DATA SOURCE BADGE */
+
+.pca-source-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 13px;
+  border: 1px solid #cdebe0;
+  border-radius: 25px;
+  background: #eff9f5;
+  color: #16836b;
+  font-size: 11px;
+  font-weight: 750;
+  white-space: nowrap;
+}
+
+.pca-source-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #18a47e;
+  box-shadow: 0 0 0 3px rgba(24,164,126,.12);
+}
+
+/* KPI CARDS */
+
+.analyst-pca-page .pca-stats-grid {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 16px;
+  margin-bottom: 21px;
+}
+
+.analyst-pca-page .analyst-stat-card {
+  position: relative;
+  min-height: 140px;
+  overflow: hidden;
+  padding: 20px;
+  border: 1px solid #e6edf4;
+  border-radius: 15px;
+  background: linear-gradient(145deg, #ffffff, #f8fbfe);
+  box-shadow: 0 5px 20px rgba(25,55,85,.045);
+  transition: transform .2s ease, box-shadow .2s ease;
+}
+
+.analyst-pca-page .analyst-stat-card:hover {
+  transform: translateY(-3px);
+  box-shadow: 0 10px 25px rgba(25,55,85,.09);
+}
+
+.analyst-pca-page .analyst-stat-icon {
+  width: 42px;
+  height: 42px;
+  border-radius: 12px;
+  background: #eaf4fc;
+  color: #3286c5;
+}
+
+.analyst-pca-page .analyst-stat-card:nth-child(2)
+.analyst-stat-icon {
+  background: #e9f7f2;
+  color: #159b83;
+}
+
+.analyst-pca-page .analyst-stat-card:nth-child(3)
+.analyst-stat-icon {
+  background: #f0edfb;
+  color: #7959bd;
+}
+
+.analyst-pca-page .analyst-stat-card:nth-child(4)
+.analyst-stat-icon {
+  background: #fff3e8;
+  color: #c88939;
+}
+
+.analyst-pca-page .analyst-stat-value {
+  color: #183653;
+  font-size: 25px;
+  font-weight: 850;
+}
+
+.analyst-pca-page .analyst-stat-label {
+  font-size: 12px;
+  font-weight: 750;
+}
+
+.analyst-pca-page .analyst-stat-description {
+  font-size: 10px;
+}
+
+/* PANELS */
+
+.analyst-pca-page .analyst-panel {
+  margin-bottom: 19px;
+  padding: 22px;
+  border: 1px solid #e6edf4;
+  border-radius: 15px;
+  background: #fff;
+  box-shadow: 0 5px 20px rgba(25,55,85,.045);
+}
+
+.analyst-pca-page .analyst-panel-heading {
+  margin-bottom: 19px;
+}
+
+.analyst-pca-page .analyst-panel-heading h3 {
+  color: #193b5a;
+  font-size: 15px;
+  font-weight: 800;
+}
+
+.analyst-pca-page .analyst-panel-heading p {
+  font-size: 11px;
+}
+
+/* EXPLORER LAYOUT */
+
+.pca-explorer-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.7fr) minmax(270px, .8fr);
+  gap: 23px;
+  align-items: stretch;
+}
+
+.pca-plot-section {
+  min-width: 0;
+}
+
+.pca-explorer-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+/* MODE SWITCH */
+
+.pca-mode-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px;
+  border: 1px solid #e6edf4;
+  border-radius: 10px;
+  background: #f4f7fa;
+}
+
+.pca-mode-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 36px;
+  padding: 0 13px;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: #71849a;
+  font-family: inherit;
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: all .2s ease;
+}
+
+.pca-mode-button:hover {
+  color: #286f9f;
+  background: #eaf2f9;
+}
+
+.pca-mode-button.active {
+  background: #ffffff;
+  color: #216eaa;
+  box-shadow: 0 2px 7px rgba(30,65,95,.10);
+}
+
+.pca-mode-button:focus-visible {
+  outline: 3px solid rgba(50,134,197,.2);
+  outline-offset: 2px;
+}
+
+.pca-chart-meta {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: #8190a3;
+  font-size: 10px;
+  font-weight: 650;
+}
+
+.pca-chart-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #398bd0;
+}
+
+/* SCATTER CHART */
+
+.pca-scatter-chart {
+  width: 100%;
+  height: 345px;
+  min-width: 0;
+}
+
+.pca-scatter-chart .recharts-cartesian-grid line {
+  stroke: #e9eff5;
+}
+
+.pca-scatter-chart .recharts-text {
+  fill: #8190a3;
+  font-size: 11px;
+}
+
+.pca-chart-caption {
+  margin-top: 7px;
+  color: #91a0af;
+  font-size: 10px;
+  line-height: 1.6;
+}
+
+/* SIMULATOR */
+
+.pca-simulator-card {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  padding: 21px;
+  border: 1px solid #dceaf5;
+  border-radius: 14px;
+  background: linear-gradient(145deg, #f4f9fd, #edf5fb);
+}
+
+.pca-simulator-kicker {
+  color: #3286bb;
+  font-size: 9px;
+  font-weight: 850;
+  letter-spacing: 1.5px;
+}
+
+.pca-simulator-card h4 {
+  margin: 12px 0 7px;
+  color: #183653;
+  font-size: 18px;
+  font-weight: 800;
+  letter-spacing: -.4px;
+}
+
+.pca-simulator-card > p {
+  margin: 0 0 25px;
+  color: #71849a;
+  font-size: 11px;
+  line-height: 1.7;
+}
+
+.pca-slider-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 12px;
+}
+
+.pca-slider-row label {
+  color: #536b83;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.pca-slider-row strong {
+  color: #2679b4;
+  font-size: 13px;
+  font-weight: 850;
+}
+
+.pca-range-input {
+  width: 100%;
+  height: 7px;
+  margin: 5px 0;
+  accent-color: #3286c5;
+  cursor: pointer;
+}
+
+.pca-range-input:focus-visible {
+  outline: 3px solid rgba(50,134,197,.2);
+  outline-offset: 4px;
+}
+
+.pca-range-labels {
+  display: flex;
+  justify-content: space-between;
+  margin-top: 7px;
+  color: #91a0af;
+  font-size: 9px;
+}
+
+/* SIMULATOR RESULTS */
+
+.pca-simulator-results {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin-top: 24px;
+}
+
+.pca-result-card {
+  min-width: 0;
+  padding: 13px 11px;
+  border: 1px solid #e5edf4;
+  border-radius: 10px;
+  background: #fff;
+}
+
+.pca-result-card span {
+  display: block;
+  margin-bottom: 9px;
+  color: #8190a3;
+  font-size: 9px;
+  font-weight: 700;
+}
+
+.pca-result-card strong {
+  display: block;
+  font-size: clamp(17px, 1.8vw, 23px);
+  font-weight: 850;
+  letter-spacing: -.7px;
+}
+
+.pca-result-card.retained strong {
+  color: #159b83;
+}
+
+.pca-result-card.lost strong {
+  color: #c47b2c;
+}
+
+/* VARIANCE PROGRESS */
+
+.pca-progress-track {
+  width: 100%;
+  height: 9px;
+  overflow: hidden;
+  margin-top: 22px;
+  border-radius: 20px;
+  background: #dce7f0;
+}
+
+.pca-progress-fill {
+  height: 100%;
+  border-radius: 20px;
+  background: linear-gradient(90deg, #173e69, #328fcb);
+  transition: width .3s ease;
+}
+
+.pca-simulator-footnote {
+  margin-top: 12px;
+  color: #8495a6;
+  font-size: 10px;
+  line-height: 1.5;
+}
+
+/* LOWER ANALYSIS GRID */
+
+.pca-details-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 18px;
+  align-items: stretch;
+  margin-top: 19px;
+}
+
+.pca-details-grid .analyst-panel {
+  height: 100%;
+  margin-bottom: 0;
+  min-width: 0;
+}
+
+.pca-variance-chart {
+  height: 310px !important;
+}
+
+.pca-details-grid .recharts-cartesian-grid line {
+  stroke: #e9eff5;
+}
+
+.pca-details-grid .recharts-text {
+  fill: #8190a3;
+  font-size: 11px;
+}
+
+/* TABLE REDESIGN */
+
+.pca-detail-table {
+  white-space: normal;
+}
+
+.pca-detail-table th {
+  padding: 12px 10px;
+  background: #f3f7fb;
+  color: #637a91;
+  font-size: 10px;
+  line-height: 1.5;
+}
+
+.pca-detail-table td {
+  padding: 13px 10px;
+  color: #52677d;
+  font-size: 11px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.pca-detail-table td strong {
+  color: #284c6b;
+  font-weight: 750;
+}
+
+.pca-component-tag {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 38px;
+  padding: 5px 8px;
+  border-radius: 6px;
+  background: #eaf3fa;
+  color: #2879ad;
+  font-size: 10px;
+  font-weight: 800;
+}
+
+.pca-index-tag {
+  display: inline-grid;
+  place-items: center;
+  width: 27px;
+  height: 27px;
+  border-radius: 7px;
+  background: #edf4fa;
+  color: #367cae;
+  font-size: 10px;
+  font-weight: 800;
+}
+
+/* RESPONSIVE */
+
+@media (max-width: 1150px) {
+  .analyst-pca-page .pca-stats-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .pca-explorer-layout {
+    grid-template-columns: 1fr;
+  }
+
+  .pca-simulator-card {
+    padding: 19px;
+  }
+}
+
+@media (max-width: 760px) {
+  .analyst-pca-page .analyst-page-heading {
+    align-items: flex-start;
+  }
+
+  .analyst-pca-page .analyst-panel {
+    padding: 17px 15px;
+  }
+
+  .pca-details-grid {
+    grid-template-columns: 1fr;
+    gap: 14px;
+  }
+
+  .pca-scatter-chart {
+    height: 290px;
+  }
+
+  .pca-explorer-toolbar {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .pca-mode-switch {
+    width: 100%;
+  }
+
+  .pca-mode-button {
+    flex: 1;
+    padding: 0 7px;
+    font-size: 10px;
+  }
+
+  .pca-variance-chart {
+    height: 245px !important;
+  }
+}
+
+@media (max-width: 420px) {
+  .analyst-pca-page .pca-stats-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 9px;
+  }
+
+  .analyst-pca-page .analyst-stat-card {
+    min-height: 125px;
+    padding: 13px;
+  }
+
+  .analyst-pca-page .analyst-stat-value {
+    font-size: 19px;
+  }
+
+  .pca-simulator-results {
+    gap: 7px;
+  }
+
+  .pca-result-card {
+    padding: 11px 8px;
+  }
+
+  .pca-mode-button svg {
+    display: none;
+  }
 }

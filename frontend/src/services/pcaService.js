@@ -67,10 +67,23 @@ function getHourlyKey(value) {
 // Jacobi rotation method
 // ==========================================
 
-function calculateEigenvalues(matrix) {
-  const size = matrix.length;
+// ==========================================
+// EIGENVALUE + EIGENVECTOR CALCULATION
+// Jacobi rotation method
+// ==========================================
 
+function calculateEigenDecomposition(matrix) {
+  const size = matrix.length;
   const a = matrix.map((row) => [...row]);
+
+  const vectors = Array.from(
+    { length: size },
+    (_, i) =>
+      Array.from(
+        { length: size },
+        (_, j) => (i === j ? 1 : 0)
+      )
+  );
 
   if (size === 0) return [];
 
@@ -78,7 +91,7 @@ function calculateEigenvalues(matrix) {
 
   for (let iteration = 0; iteration < maxIterations; iteration++) {
     let p = 0;
-    let q = 0;
+    let q = 1;
     let maxValue = 0;
 
     for (let i = 0; i < size; i++) {
@@ -132,13 +145,39 @@ function calculateEigenvalues(matrix) {
       a[k][q] = s * akp + c * akq;
       a[q][k] = a[k][q];
     }
+
+    // Update eigenvectors
+    for (let k = 0; k < size; k++) {
+      const vkp = vectors[k][p];
+      const vkq = vectors[k][q];
+
+      vectors[k][p] = c * vkp - s * vkq;
+      vectors[k][q] = s * vkp + c * vkq;
+    }
   }
 
-  return a
-    .map((row, index) => row[index])
-    .map((value) => Math.max(0, value))
-    .sort((a, b) => b - a);
+  // Pair each eigenvalue with its corresponding eigenvector.
+  return Array.from({ length: size }, (_, index) => {
+    let vector = vectors.map((row) => row[index]);
+
+    // Keep eigenvector signs consistent for easier interpretation.
+    const largestIndex = vector.reduce(
+      (best, value, i) =>
+        Math.abs(value) > Math.abs(vector[best]) ? i : best,
+      0
+    );
+
+    if (vector[largestIndex] < 0) {
+      vector = vector.map((value) => -value);
+    }
+
+    return {
+      value: Math.max(0, a[index][index]),
+      vector,
+    };
+  }).sort((a, b) => b.value - a.value);
 }
+
 
 // ==========================================
 // STANDARDIZE DATA
@@ -183,6 +222,11 @@ function standardizeData(rows, features) {
 // PERFORM PCA
 // ==========================================
 
+
+// ==========================================
+// PERFORM PCA + FACILITY PROJECTION
+// ==========================================
+
 function performPCA(rows) {
   if (rows.length < 2) {
     throw new Error(
@@ -192,8 +236,6 @@ function performPCA(rows) {
 
   const candidateFeatures = Object.keys(FEATURE_LABELS);
 
-  // Keep variables with at least two valid observations
-  // and sufficient variation.
   const features = candidateFeatures.filter((feature) => {
     const values = rows
       .map((row) => row[feature])
@@ -220,7 +262,7 @@ function performPCA(rows) {
     );
   }
 
-  // Standardize the hourly observations.
+  // Standardize observations.
   const standardized = standardizeData(rows, features);
 
   const featureCount = features.length;
@@ -247,35 +289,154 @@ function performPCA(rows) {
     }
   }
 
-  // Calculate eigenvalues.
-  const eigenvalues = calculateEigenvalues(covariance);
+  // Calculate eigenvalues AND eigenvectors.
+  const eigenPairs = calculateEigenDecomposition(covariance);
 
-  const totalVariance = eigenvalues.reduce(
-    (sum, value) => sum + value,
+  const totalVariance = eigenPairs.reduce(
+    (sum, item) => sum + item.value,
     0
   );
 
   if (totalVariance <= 0) {
-    throw new Error(
-      "PCA could not calculate meaningful variance."
-    );
+    throw new Error("PCA could not calculate meaningful variance.");
   }
 
+  // Calculate explained and cumulative variance.
   let cumulative = 0;
 
-  const components = eigenvalues.map((eigenvalue, index) => {
-    const explainedVariance =
-      (eigenvalue / totalVariance) * 100;
+  const components = eigenPairs.map((item, index) => {
+    const variance = (item.value / totalVariance) * 100;
 
-    cumulative += explainedVariance;
+    cumulative += variance;
 
     return {
       component: `PC${index + 1}`,
-      eigenvalue,
-      variance: explainedVariance,
+      eigenvalue: item.value,
+      variance,
       cumulativeVariance: cumulative,
     };
   });
+
+  // Project every hourly observation onto principal components.
+  const allScores = standardized.map((values, rowIndex) => {
+    const componentScores = eigenPairs.map(({ vector }) =>
+      values.reduce(
+        (sum, value, featureIndex) =>
+          sum + value * vector[featureIndex],
+        0
+      )
+    );
+
+    return {
+      facilityId: rows[rowIndex].facility_id,
+      pc1: componentScores[0] ?? 0,
+      pc2: componentScores[1] ?? 0,
+      pc3: componentScores[2] ?? 0,
+      componentScores,
+      residualTo1D: Math.sqrt(
+        componentScores
+          .slice(1)
+          .reduce((sum, value) => sum + value ** 2, 0)
+      ),
+      residualTo2D: Math.sqrt(
+        componentScores
+          .slice(2)
+          .reduce((sum, value) => sum + value ** 2, 0)
+      ),
+    };
+  });
+
+  // Group observations by facility.
+  const groups = new Map();
+
+  allScores.forEach((point) => {
+    if (!groups.has(point.facilityId)) {
+      groups.set(point.facilityId, {
+        count: 0,
+        sums: Array(eigenPairs.length).fill(0),
+      });
+    }
+
+    const group = groups.get(point.facilityId);
+
+    group.count++;
+
+    point.componentScores.forEach((value, index) => {
+      group.sums[index] += value;
+    });
+  });
+
+  // Calculate facility-level average PCA coordinates.
+  const facilityScores = Array.from(
+    groups.entries()
+  ).map(([facilityId, group]) => {
+    const componentScores = group.sums.map(
+      (value) => value / group.count
+    );
+
+    return {
+      facilityId,
+      observations: group.count,
+      pc1: componentScores[0] ?? 0,
+      pc2: componentScores[1] ?? 0,
+      pc3: componentScores[2] ?? 0,
+      componentScores,
+
+      residualTo1D: Math.sqrt(
+        componentScores
+          .slice(1)
+          .reduce((sum, value) => sum + value ** 2, 0)
+      ),
+
+      residualTo2D: Math.sqrt(
+        componentScores
+          .slice(2)
+          .reduce((sum, value) => sum + value ** 2, 0)
+      ),
+    };
+  });
+
+  // Keep a representative sample for a responsive scatter plot.
+  const pointsByFacility = new Map();
+
+  allScores.forEach((point) => {
+    if (!pointsByFacility.has(point.facilityId)) {
+      pointsByFacility.set(point.facilityId, []);
+    }
+
+    pointsByFacility.get(point.facilityId).push(point);
+  });
+
+  const scatterPoints = [];
+  const MAX_POINTS_PER_FACILITY = 120;
+
+  pointsByFacility.forEach((points) => {
+    const stride = Math.max(
+      1,
+      Math.ceil(points.length / MAX_POINTS_PER_FACILITY)
+    );
+
+    points.forEach((point, index) => {
+      if (index % stride === 0) {
+        scatterPoints.push(point);
+      }
+    });
+  });
+
+  // Calculate variable loadings for the PC1-PC2 plot.
+  const loadings = features.map((feature, index) => ({
+    key: feature,
+    label: FEATURE_LABELS[feature],
+
+    pc1:
+      eigenPairs[0].vector[index] *
+      Math.sqrt(eigenPairs[0].value),
+
+    pc2: eigenPairs[1]
+      ? eigenPairs[1].vector[index] *
+        Math.sqrt(eigenPairs[1].value)
+      : 0,
+  }));
 
   return {
     components,
@@ -284,6 +445,10 @@ function performPCA(rows) {
       key: feature,
       label: FEATURE_LABELS[feature],
     })),
+
+    loadings,
+    facilityScores,
+    scatterPoints,
 
     observationCount,
     variableCount: features.length,
@@ -417,6 +582,15 @@ export async function getPCAResults() {
   }
 
   const result = performPCA(rows);
+
+console.log("PCA FACILITY SCORES:");
+console.table(result.facilityScores);
+
+console.log("PCA VARIABLE LOADINGS:");
+console.table(result.loadings);
+
+console.log("PCA SCATTER POINTS:");
+console.log(result.scatterPoints.length);
 
   return {
     ...result,
