@@ -58,7 +58,9 @@ import { getCostRecords } from "./services/costService";
 import {
   getConsumptionStatistics,
 } from "./services/consumptionStatisticsService";
-import { getAllPredictions } from "./services/predictionService";
+import {
+  getAllPredictionPages,
+} from "./services/predictionApiService";
 import {
   calculateTOPSIS,
   getGeneralTariffRecords,
@@ -981,7 +983,9 @@ useEffect(() => {
         setPredictionsLoading(true);
         setPredictionsError("");
 
-        const data = await getAllPredictions(user);
+       const data = await getAllPredictionPages({
+  limit: 10,
+});
 
 console.log("========== PREDICTION DEBUG ==========");
 

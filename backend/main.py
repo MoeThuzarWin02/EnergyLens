@@ -1,8 +1,14 @@
 ﻿from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from routers.pca_router import router as pca_router
 from routers.ocr_router import router as ocr_router
-
+from routers.pca_router import router as pca_router
+from routers.topsis_router import router as topsis_router
+from routers.epi_router import router as epi_router
+from routers.simulation_router import router as simulation_router
+from routers.historical_estimation_router import (
+    router as historical_estimation_router
+)
+from routers.prediction_router import router as prediction_router
 
 app = FastAPI(
     title="EnergyLens API",
@@ -27,6 +33,11 @@ app.add_middleware(
 
 app.include_router(ocr_router)
 app.include_router(pca_router)
+app.include_router(topsis_router)
+app.include_router(epi_router)
+app.include_router(simulation_router)
+app.include_router(historical_estimation_router)
+app.include_router(prediction_router)
 
 @app.get("/")
 async def home():
