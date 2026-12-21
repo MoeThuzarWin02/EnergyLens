@@ -3837,7 +3837,7 @@ const renderSimulation = () => {
 
         <footer className="analyst-footer">
           EnergyLens Management System
-          <span>Analyst Workspace · Preview Version</span>
+          <span>@2026 EnergyLens by MORUX</span>
         </footer>
 
       </main>

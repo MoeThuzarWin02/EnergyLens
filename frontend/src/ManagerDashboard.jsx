@@ -2930,7 +2930,7 @@ const renderRecords = () => {
         <div className="manager-content">
           {pageRenderers[activePage]()}
         </div>
-        <footer className="manager-footer"><span>EnergyLens Management Workspace</span><span>Firebase user profiles · Facility/OCR modules pending</span></footer>
+        <footer className="manager-footer"><span>EnergyLens Management Workspace</span><span>@2026 EnergyLens by MORUX</span></footer>
       </main>
 
       {notice && <div className="manager-toast" role="status"><CheckCircle2 size={17} />{notice}<button type="button" onClick={() => setNotice("")} aria-label="Dismiss"><X size={15} /></button></div>}

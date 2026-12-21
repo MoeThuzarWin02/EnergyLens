@@ -1155,22 +1155,33 @@
 }
 
 .analyst-footer {
+  position: fixed;
+  bottom: 0;
+  left: 258px;
+  width: calc(100% - 258px);
+
   display: flex;
   justify-content: space-between;
-  gap: 15px;
+  align-items: center;
+
   padding: 15px 34px;
+  margin: 0;
+
   border-top: 1px solid var(--analyst-line);
   background: #fff;
   color: #8b99a9;
   font-size: 10px;
+
+  box-sizing: border-box;
+  z-index: 1000;
 }
 
 .analyst-footer span {
   text-align: right;
 }
 
-.analyst-mobile-overlay {
-  display: none;
+.analyst-page-content {
+  padding-bottom: 65px;
 }
 
 
