@@ -5,7 +5,7 @@ import os
 os.environ["ARGOS_CHUNK_TYPE"] = "MINISBD"
 
 import re
-import argostranslate.translate
+
 
 from ocr.language_detector import detect_language
 
@@ -48,16 +48,26 @@ def apply_glossary(text: str):
     return text
 
 
+
 def translate_malay(text: str):
     """Translate Malay text into English."""
 
     protected_text = apply_glossary(text)
+
+    try:
+        import argostranslate.translate
+    except ImportError as error:
+        raise RuntimeError(
+            "Malay translation is unavailable. "
+            "Please install argostranslate."
+        ) from error
 
     return argostranslate.translate.translate(
         protected_text,
         "ms",
         "en"
     )
+
 
 
 def translate_text(

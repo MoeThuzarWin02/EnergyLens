@@ -109,7 +109,7 @@ const NAV_ITEMS = [
   { label: "EPI Results", icon: Gauge },
   { label: "Energy Predictions", icon: TrendingUp },
   { label: "Simulation", icon: SlidersHorizontal },
-  { label: "OCR Review", icon: FileSearch },
+  
 ];
 const PREDICTION_PAGE_SIZE = 10;
 const PCA_FACILITY_COLORS = [
@@ -3593,138 +3593,6 @@ const renderSimulation = () => {
   );
 };
 
-
-  // -------------------------------------
-  // OCR REVIEW
-  // -------------------------------------
-
-  const renderOCR = () => (
-    <>
-      <AnalystPageHeading
-        eyebrow="DOCUMENT PROCESSING"
-        title="OCR Review"
-        description="Inspect extracted information and review document values before acceptance."
-      />
-
-      <div className="analyst-info-banner">
-        <FileSearch size={20} />
-        <span>
-          OCR documents shown here are sample entries. Actual documents must be retrieved from the OCR service.
-        </span>
-      </div>
-
-      <div className="analyst-stats-grid">
-        <AnalystStatCard
-          icon={FileText}
-          value={String(ocrItems.length).padStart(2, "0")}
-          label="Total Documents"
-          description="Sample documents"
-        />
-
-        <AnalystStatCard
-          icon={Clock3}
-          value={String(pendingOCR).padStart(2, "0")}
-          label="Pending Review"
-          description="Awaiting analyst action"
-        />
-
-        <AnalystStatCard
-          icon={CheckCircle2}
-          value={String(ocrItems.filter((item) => item.status === "Reviewed").length).padStart(2, "0")}
-          label="Reviewed"
-          description="Reviewed in this session"
-        />
-      </div>
-
-      <AnalystPanel
-        title="Document Extraction Records"
-        subtitle="Search, inspect and review extracted values"
-      >
-        <div className="analyst-search-wrap">
-          <Search size={18} />
-
-          <input
-            type="search"
-            placeholder="Search document or facility..."
-            value={searchTerm}
-            onChange={(event) => setSearchTerm(event.target.value)}
-          />
-        </div>
-
-        {notice && (
-          <div className="analyst-notice">
-            <CheckCircle2 size={17} />
-            {notice}
-          </div>
-        )}
-
-        <div className="analyst-ocr-list">
-          {filteredOCR.map((item) => (
-            <article className="analyst-ocr-card" key={item.id}>
-              <div className="analyst-ocr-header">
-                <div className="analyst-ocr-file">
-                  <FileText size={21} />
-                  <div>
-                    <strong>{item.document}</strong>
-                    <span>{item.facility}</span>
-                  </div>
-                </div>
-
-                <span className={`analyst-status ${item.status.toLowerCase()}`}>
-                  {item.status}
-                </span>
-              </div>
-
-              <div className="analyst-ocr-values">
-                <div>
-                  <span>Extraction date</span>
-                  <strong>{item.date}</strong>
-                </div>
-
-                <div>
-                  <span>Energy extracted</span>
-                  <strong>{item.energy}</strong>
-                </div>
-
-                <div>
-                  <span>Cost extracted</span>
-                  <strong>{item.cost}</strong>
-                </div>
-              </div>
-
-              {item.status === "Pending" && (
-                <div className="analyst-ocr-actions">
-                  <button
-                    type="button"
-                    className="analyst-secondary-button"
-                    onClick={() => handleOCRStatus(item.id, "Flagged")}
-                  >
-                    Flag for Correction
-                  </button>
-
-                  <button
-                    type="button"
-                    className="analyst-primary-button"
-                    onClick={() => handleOCRStatus(item.id, "Reviewed")}
-                  >
-                    <CheckCircle2 size={16} />
-                    Mark Reviewed
-                  </button>
-                </div>
-              )}
-            </article>
-          ))}
-
-          {filteredOCR.length === 0 && (
-            <div className="analyst-empty">
-              No matching OCR documents found.
-            </div>
-          )}
-        </div>
-      </AnalystPanel>
-    </>
-  );
-
   // -------------------------------------
   // PAGE ROUTING
   // -------------------------------------
@@ -3744,7 +3612,6 @@ const renderSimulation = () => {
     "EPI Results": renderEPI,
     "Energy Predictions": renderPredictions,
     Simulation: renderSimulation,
-    "OCR Review": renderOCR,
     "My Profile": renderProfile,
   };
 

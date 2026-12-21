@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import ProfilePage from "./components/ProfilePage";
+import mrLogo from "./assets/mr.logo.png";
 import {
   createManagedUser,
   setManagedUserStatus,
@@ -21,17 +22,24 @@ import { db } from "./firebase/firestore";
 import {
   Activity,
   ArrowUpRight,
+  Layers,
+  Zap,
+  Coins,
+  Cog,
+  Leaf,
+  Download,
+  RefreshCw,
+  CalendarDays,
+  BarChart3,
   Bell,
   Building2,
   CheckCircle2,
   ChevronDown,
   Database,
   UserRound,
-  FileClock,
   Pencil,
   Trash2,
   FileText,
-  Gauge,
   LayoutDashboard,
   LogOut,
   Plus,
@@ -41,7 +49,25 @@ import {
   SlidersHorizontal,
   Users,
   X,
+  UserCheck,
+  UserX,
 } from "lucide-react";
+import {
+  ResponsiveContainer,
+  AreaChart,
+  Area,
+  BarChart,
+  Bar,
+  LineChart,
+  Line,
+  PieChart,
+  Pie,
+  Cell,
+  CartesianGrid,
+  XAxis,
+  YAxis,
+  Tooltip,
+} from "recharts";
 import "./ManagerDashboard.css";
 import {
   getManagerRecordsPage,
@@ -49,6 +75,13 @@ import {
   updateManagerRecord,
   deleteManagerRecord,
 } from "./services/managerRecordService";
+import {
+  getManagerEnergyAnalytics,
+} from "./services/managerAnalyticsService";
+import {
+  getRolePermissions,
+  saveRolePermissions,
+} from "./services/rolePermissionService";
 
 const EMPTY_RECORDS = {};
 
@@ -74,45 +107,30 @@ const NAV_ITEMS = [
   { label: "Facility Management", icon: Building2 },
   { label: "All Records", icon: Database },
   { label: "OCR Management", icon: FileText },
-  { label: "System Configuration", icon: Settings },
 ];
 
-const ROLE_DETAILS = [
-  {
-    role: "Manager",
-    description: "Full system control and administration.",
-    permissions: ["Manage users and groups", "Assign roles and permissions", "Manage system configuration", "View, add, edit and delete all records", "Access all dashboards and system functions"],
-  },
-  {
-    role: "Analyst",
-    description: "Data quality, processing and analytical results.",
-    permissions: ["Perform PCA and TOPSIS analysis", "View EPI results and energy predictions", "Run simulation and scenario analysis", "View and correct OCR extraction results"],
-  },
-  {
-    role: "Staff",
-    description: "Daily facility data collection and submission.",
-    permissions: ["View existing records", "Manually enter energy, cost and operational data", "Add equipment and environmental information", "Upload documents using OCR", "Review extracted information before submitting"],
-  },
-  {
-    role: "Stakeholder",
-    description: "Read-only facility monitoring.",
-    permissions: ["View facility statistics", "Monitor energy consumption and electricity costs", "View monthly charts and reports", "Review EPI performance", "No data modification"],
-  },
-];
-
-function StatCard({ icon: Icon, label, value, note, tone }) {
+function StatCard({ icon: Icon, label, value, note, tone, spark = [18, 25, 21, 32, 28, 39] }) {
   return (
     <article className={`manager-stat-card ${tone}`}>
       <div className="manager-stat-top">
-        <span className="manager-stat-icon"><Icon size={21} /></span>
+        <span className="manager-stat-icon"><Icon size={19} /></span>
+        <span className="manager-stat-label">{label}</span>
         <span className="manager-stat-note">{note}</span>
       </div>
       <strong>{value}</strong>
-      <span>{label}</span>
+      <div className="manager-stat-bottom">
+        <span>{label === "Total Users" ? "Registered profiles" :
+          label === "Active Facilities" ? "Registered facilities" :
+          label === "Total Energy" ? "Synthetic master dataset" : "Hourly readings"}</span>
+        <span className="manager-stat-spark" aria-hidden="true">
+          {spark.map((height, index) => (
+            <i key={index} style={{ height: `${height}%` }} />
+          ))}
+        </span>
+      </div>
     </article>
   );
 }
-
 function PageHeading({ eyebrow, title, description, action }) {
   return (
     <div className="manager-page-heading">
@@ -204,6 +222,9 @@ export default function ManagerDashboard({
   const [facilitiesLoading, setFacilitiesLoading] = useState(true);
   const [facilitiesError, setFacilitiesError] = useState("");
   const [facilitySaving, setFacilitySaving] = useState(false);
+  const [facilityPage, setFacilityPage] = useState(1);
+  const [facilityTypeFilter, setFacilityTypeFilter] = useState("All");
+  const FACILITIES_PER_PAGE = 8;
   const [managedRecords, setManagedRecords] = useState(records || EMPTY_RECORDS);
   const [recordsLoading, setRecordsLoading] = useState(true);
   const [recordsError, setRecordsError] = useState("");
@@ -222,6 +243,15 @@ export default function ManagerDashboard({
   const [assignmentUser, setAssignmentUser] = useState(null);
   const [selectedFacilityIds, setSelectedFacilityIds] = useState([]);
   const [assignmentSaving, setAssignmentSaving] = useState(false);
+  // Role & Permissions management
+const [rolePermissions, setRolePermissions] = useState([]);
+const [rolesLoading, setRolesLoading] = useState(true);
+const [rolesError, setRolesError] = useState("");
+const [editingRole, setEditingRole] = useState(null);
+const [roleEditDraft, setRoleEditDraft] = useState(null);
+const [roleSaving, setRoleSaving] = useState(false);
+const [roleNotice, setRoleNotice] = useState("");
+
     // ========================================
   // MANAGER RECORD PAGINATION
   // ========================================
@@ -232,6 +262,15 @@ export default function ManagerDashboard({
 
   const [recordPage, setRecordPage] = useState(1);
   const [recordCounts, setRecordCounts] = useState({});
+  const [recordDateRange, setRecordDateRange] = useState("30");
+  const [recordsRefreshKey, setRecordsRefreshKey] = useState(0);
+  const [lastRecordsRefresh, setLastRecordsRefresh] = useState(null);
+  // Manager Energy Analytics
+const [energyAnalytics, setEnergyAnalytics] = useState(null);
+const [energyAnalyticsLoading, setEnergyAnalyticsLoading] = useState(true);
+const [energyAnalyticsError, setEnergyAnalyticsError] = useState("");
+const [selectedAnalyticsYear, setSelectedAnalyticsYear] =
+  useState(null);
   const [recordCursorHistory, setRecordCursorHistory] = useState([{}]);
   const [hasNextPage, setHasNextPage] = useState(false);
 
@@ -294,6 +333,83 @@ export default function ManagerDashboard({
     };
   }, []);
 
+  // Load Manager energy analytics
+useEffect(() => {
+  let cancelled = false;
+
+  async function loadEnergyAnalytics() {
+    try {
+      setEnergyAnalyticsLoading(true);
+      setEnergyAnalyticsError("");
+
+      
+const result = await getManagerEnergyAnalytics();
+
+console.log("MANAGER ENERGY ANALYTICS:", result);
+console.log("YEARLY CONSUMPTION:", result.yearlyConsumption);
+console.table(result.monthlyTrend);
+
+if (!cancelled) {
+  setEnergyAnalytics(result);
+}
+
+    } catch (error) {
+      console.error(
+        "Manager energy analytics loading error:",
+        error
+      );
+
+      if (!cancelled) {
+        setEnergyAnalyticsError(
+          error.message || "Unable to load energy analytics."
+        );
+      }
+    } finally {
+      if (!cancelled) {
+        setEnergyAnalyticsLoading(false);
+      }
+    }
+  }
+
+  loadEnergyAnalytics();
+
+  return () => {
+    cancelled = true;
+  };
+}, []);
+
+// Load editable role descriptions from Firestore
+useEffect(() => {
+  let cancelled = false;
+
+  async function loadRoles() {
+    try {
+      setRolesLoading(true);
+      setRolesError("");
+
+      const data = await getRolePermissions();
+
+      if (!cancelled) {
+        setRolePermissions(data);
+      }
+    } catch (error) {
+      if (!cancelled) {
+        setRolesError(error.message);
+      }
+    } finally {
+      if (!cancelled) {
+        setRolesLoading(false);
+      }
+    }
+  }
+
+  loadRoles();
+
+  return () => {
+    cancelled = true;
+  };
+}, []);
+
 
   // Load facilities automatically from Firestore.
   useEffect(() => {
@@ -351,7 +467,7 @@ export default function ManagerDashboard({
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [recordsRefreshKey]);
 
   // Load only the requested Firestore page.
   useEffect(() => {
@@ -384,6 +500,7 @@ export default function ManagerDashboard({
 
         setManagedRecords(pageRecords);
         setHasNextPage(moreRecords);
+        setLastRecordsRefresh(new Date());
       } catch (error) {
         console.error("Manager records loading error:", error);
         if (!cancelled) {
@@ -401,7 +518,7 @@ export default function ManagerDashboard({
     return () => {
       cancelled = true;
     };
-  }, [recordCategory, recordPage, recordCursorHistory]);
+  }, [recordCategory, recordPage, recordCursorHistory, recordsRefreshKey]);
 
   const allRecords = useMemo(
     () =>
@@ -418,24 +535,51 @@ export default function ManagerDashboard({
     `${user.name} ${user.email} ${user.role}`.toLowerCase().includes(searchTerm.toLowerCase())
   );
   
-const filteredFacilities = facilities.filter((facility) =>
-  [
+const filteredFacilities = facilities.filter((facility) => {
+  const matchesSearch = [
     facility.facilityName,
     facility.facilityType,
     facility.location,
   ]
     .join(" ")
     .toLowerCase()
-    .includes(searchTerm.toLowerCase())
-);
+    .includes(searchTerm.toLowerCase());
 
-  // Records are already filtered by category in Firestore. Search applies
-  // to the currently loaded page so pagination stays efficient.
-  const filteredRecords = allRecords.filter((record) =>
-    Object.values(record).some((value) =>
+  const matchesType =
+    facilityTypeFilter === "All" ||
+    String(facility.facilityType || "Other") === facilityTypeFilter;
+
+  return matchesSearch && matchesType;
+});
+
+  // Search and date filtering are intentionally scoped to the currently
+  // loaded Firestore page. Global counts remain aggregate counts from Firestore.
+  const filteredRecords = allRecords.filter((record) => {
+    const matchesSearch = Object.values(record).some((value) =>
       String(value ?? "").toLowerCase().includes(searchTerm.toLowerCase())
-    )
-  );
+    );
+
+    if (!matchesSearch || recordDateRange === "all") return matchesSearch;
+
+    const rawDate = record.savedAt || record.createdAt || record.created_at || record.record_date;
+    let recordDate = null;
+    if (rawDate && typeof rawDate.toDate === "function") {
+      recordDate = rawDate.toDate();
+    } else if (rawDate instanceof Date) {
+      recordDate = rawDate;
+    } else if (typeof rawDate === "number") {
+      recordDate = new Date(rawDate);
+    } else if (rawDate) {
+      const parsed = new Date(rawDate);
+      if (!Number.isNaN(parsed.getTime())) recordDate = parsed;
+    }
+
+    if (!recordDate || Number.isNaN(recordDate.getTime())) return false;
+    const days = Number(recordDateRange);
+    const cutoff = new Date();
+    cutoff.setDate(cutoff.getDate() - days);
+    return recordDate >= cutoff && recordDate <= new Date();
+  });
 
   const totalRecordCount =
     recordCategory === "All"
@@ -444,6 +588,11 @@ const filteredFacilities = facilities.filter((facility) =>
           0
         )
       : Number(recordCounts[recordCategory] || 0);
+
+  const totalAllRecordsCount = Object.values(recordCounts).reduce(
+    (sum, count) => sum + Number(count || 0),
+    0
+  );
 
   const recordsPerPageTotal =
     recordCategory === "All"
@@ -460,6 +609,50 @@ const filteredFacilities = facilities.filter((facility) =>
     setRecordPage(1);
     setRecordCursorHistory([{}]);
     setSearchTerm("");
+  };
+
+  const refreshManagerRecords = () => {
+    setRecordPage(1);
+    setRecordCursorHistory([{}]);
+    setRecordsRefreshKey((key) => key + 1);
+  };
+
+  const exportVisibleRecords = () => {
+    if (!filteredRecords.length) {
+      showNotice("There are no visible records to export.");
+      return;
+    }
+
+    const columns = [
+      ["Category", (record) => getRecordCategoryLabel(record.category)],
+      ["Facility / Equipment", (record) => record.facility || record.facility_name || record.equipment_name || record.building_name || ""],
+      ["Record Date", (record) => record.record_date],
+      ["Submitted", (record) => record.savedAt || record.createdAt || record.created_at || ""],
+      ["Record ID", (record) => record.id || ""],
+      ["Firestore Collection", (record) => record.firestoreCollection || ""],
+    ];
+    const csvCell = (value) => {
+      let text = "";
+      if (value && typeof value.toDate === "function") text = value.toDate().toISOString();
+      else if (value instanceof Date) text = value.toISOString();
+      else if (value && typeof value === "object") text = JSON.stringify(value);
+      else text = String(value ?? "");
+      return `"${text.replace(/"/g, '""')}"`;
+    };
+    const csv = [
+      columns.map(([label]) => csvCell(label)).join(","),
+      ...filteredRecords.map((record) => columns.map(([, getter]) => csvCell(getter(record))).join(",")),
+    ].join("\r\n");
+    const blob = new Blob(["\uFEFF", csv], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement("a");
+    anchor.href = url;
+    anchor.download = `energylens-records-page-${recordPage}.csv`;
+    document.body.appendChild(anchor);
+    anchor.click();
+    anchor.remove();
+    URL.revokeObjectURL(url);
+    showNotice(`Exported ${filteredRecords.length} visible records from this page.`);
   };
 
   const goToNextRecordPage = async () => {
@@ -992,213 +1185,1086 @@ const confirmDeleteRecord = async () => {
     .replace(/_/g, " ")
     .replace(/\b\w/g, (letter) => letter.toUpperCase());
 
-  const renderOverview = () => (
-    <>
-      <PageHeading
-        eyebrow="MANAGEMENT WORKSPACE"
-        title="Manager Dashboard"
-        description="Monitor EnergyLens activity and manage the system from one place."
-      />
-      <div className="manager-stats-grid">
-        <StatCard icon={Users} label="Total Users" value={users.length} note="Firebase profiles" tone="blue" />
-        <StatCard icon={Building2} label="Facilities" value={facilities.length} note="Firestore facilities" tone="green" />
-        <StatCard icon={Database} label="Data Records" value={allRecords.length} note="Current session" tone="purple" />
-        <StatCard icon={FileClock} label="Pending OCR Reviews" value="0" note="Not connected" tone="orange" />
-      </div>
+  const renderOverview = () => {
+    const analyticsYear =
+      selectedAnalyticsYear ?? energyAnalytics?.selectedYear;
 
-      <div className="manager-overview-grid">
-        <section className="manager-card">
-          <div className="manager-card-heading">
-            <div>
-              <h2>System Management</h2>
-              <p>Open a module to manage the EnergyLens workspace.</p>
-            </div>
-            <SlidersHorizontal size={20} />
-          </div>
-          <div className="manager-module-grid">
-            {[
-              { title: "User Management", description: "Create user accounts, assign roles and manage access.", icon: Users },
-              { title: "Roles & Permissions", description: "Review access levels for each role.", icon: ShieldCheck },
-              { title: "Facility Management", description: "Maintain facility information.", icon: Building2 },
-              { title: "All Records", description: "Review submitted facility data.", icon: Database },
-              { title: "OCR Management", description: "Review document extraction workflow.", icon: FileText },
-              { title: "System Configuration", description: "View application configuration.", icon: Settings },
-            ].map((item) => {
-              const Icon = item.icon;
-              return (
-                <button key={item.title} type="button" className="manager-module-card" onClick={() => { setActivePage(item.title); setSearchTerm(""); }}>
-                  <span className="manager-module-icon"><Icon size={21} /></span>
-                  <span className="manager-module-copy"><strong>{item.title}</strong><small>{item.description}</small></span>
-                  <ArrowUpRight size={17} />
-                </button>
-              );
-            })}
-          </div>
-        </section>
+    const monthlyTrend = analyticsYear
+      ? energyAnalytics?.monthlyTrendsByYear?.[analyticsYear] || []
+      : [];
 
-        <section className="manager-card manager-activity-card">
-          <div className="manager-card-heading">
-            <div>
-              <h2>System Status</h2>
-              <p>Current frontend development status.</p>
+    const facilityDistribution = energyAnalytics?.facilityDistribution || [];
+    const totalReadings = Number(energyAnalytics?.recordCount || 0);
+    const energyChartColors = [
+      "#2878E8", "#16A6A0", "#D94F83", "#E9A23B", "#8055D8",
+      "#5367D8", "#35A779", "#D66BA0", "#94A3B8", "#5B8DEF",
+      "#C084FC", "#F97373",
+    ];
+
+    const formatKwh = (value) =>
+      Number(value || 0).toLocaleString(undefined, {
+        maximumFractionDigits: 0,
+      });
+
+    const facilitySizeData = facilities
+      .map((facility) => ({
+        name: facility.facilityName || "Unnamed facility",
+        size: Number(String(facility.facilitySize ?? "").replace(/,/g, "")),
+      }))
+      .filter((facility) => Number.isFinite(facility.size) && facility.size > 0)
+      .sort((a, b) => b.size - a.size);
+
+    return (
+      <div className="manager-overview">
+        <div className="manager-analytics-heading manager-overview-title">
+          <div>
+            <h2>Energy Performance Analytics</h2>
+            <p>Monthly electricity consumption and portfolio activity across registered facilities.</p>
+          </div>
+
+          {energyAnalytics?.availableYears?.length > 0 && (
+            <div className="manager-year-selector">
+              <span>Reporting year</span>
+              <select
+                value={analyticsYear || ""}
+                onChange={(event) => setSelectedAnalyticsYear(Number(event.target.value))}
+                aria-label="Select energy reporting year"
+              >
+                {energyAnalytics.availableYears.map((year) => (
+                  <option key={year} value={year}>{year}</option>
+                ))}
+              </select>
             </div>
-            <Activity size={20} />
-          </div>
-          <div className="manager-status-list">
-            <div><span className="manager-status-dot ready" /><span>Staff workspace</span><strong>Available</strong></div>
-            <div><span className="manager-status-dot ready" /><span>Data entry forms</span><strong>Available</strong></div>
-            <div><span className="manager-status-dot pending" /><span>Firebase database</span><strong>Connected in this workspace</strong></div>
-            <div><span className="manager-status-dot pending" /><span>Authentication</span><strong>Connected</strong></div>
-            <div><span className="manager-status-dot pending" /><span>OCR processing</span><strong>Not connected</strong></div>
-          </div>
-          <div className="manager-demo-note">
-            <CheckCircle2 size={17} />
-            <span>User profiles and facility information are loaded from Firebase Firestore.</span>
-          </div>
-        </section>
+          )}
+        </div>
+
+        {energyAnalyticsError && (
+          <div className="manager-error-message" role="alert">{energyAnalyticsError}</div>
+        )}
+
+        <div className="manager-stats-grid manager-overview-kpis">
+          <StatCard
+            icon={Users}
+            label="Total Users"
+            value={usersLoading ? "…" : users.length.toLocaleString()}
+            note=""
+            tone="blue"
+            spark={[28, 40, 34, 52, 45, 67, 61, 82]}
+          />
+          <StatCard
+            icon={Building2}
+            label="Active Facilities"
+            value={facilitiesLoading ? "…" : facilities.length.toLocaleString()}
+            note=""
+            tone="green"
+            spark={[30, 42, 38, 55, 62, 58, 76, 90]}
+          />
+          <StatCard
+            icon={Activity}
+            label="Total Energy Consumption"
+            value={energyAnalyticsLoading ? "…" : `${formatKwh(energyAnalytics?.totalEnergyKwh)} kWh`}
+            note=""
+            tone="purple"
+            spark={[25, 32, 45, 39, 57, 62, 70, 88]}
+          />
+          <StatCard
+            icon={Database}
+            label="Energy Records"
+            value={energyAnalyticsLoading ? "…" : totalReadings.toLocaleString()}
+            note=""
+            tone="orange"
+            spark={[35, 48, 42, 57, 51, 68, 73, 86]}
+          />
+        </div>
+
+        <div className="manager-chart-grid manager-overview-primary-grid">
+          <section className="manager-card manager-chart-card manager-chart-wide">
+            <div className="manager-chart-heading">
+              <div>
+      
+                <h3>Energy Consumption Trend (kWh) · {analyticsYear || "—"}</h3>
+                <p>Monthly electricity consumption aggregated from hourly readings.</p>
+              </div>
+              <span className="manager-chart-icon blue"><Activity size={20} /></span>
+            </div>
+
+            <div className="manager-chart-summary">
+              <strong>
+                {energyAnalyticsLoading ? "…" : `${formatKwh(
+                  energyAnalytics?.yearlyConsumptionByYear?.[analyticsYear]
+                )} kWh`}
+              </strong>
+              <span>Yearly consumption</span>
+            </div>
+
+            <div className="manager-chart-container">
+              {energyAnalyticsLoading ? (
+                <div className="manager-chart-empty">Loading energy analytics…</div>
+              ) : monthlyTrend.length > 0 ? (
+                <ResponsiveContainer width="100%" height="100%">
+                  <LineChart data={monthlyTrend} margin={{ top: 18, right: 14, left: 0, bottom: 4 }}>
+                    <CartesianGrid strokeDasharray="3 5" vertical={false} stroke="#E8EEF7" />
+                    <XAxis dataKey="month" tick={{ fill: "#718096", fontSize: 10 }} axisLine={false} tickLine={false} tickMargin={10} />
+                    <YAxis
+                      tick={{ fill: "#8A99AB", fontSize: 10 }}
+                      axisLine={false}
+                      tickLine={false}
+                      tickFormatter={(value) => Number(value).toLocaleString()}
+                      width={54}
+                    />
+                    <Tooltip
+                      formatter={(value) => [`${Number(value).toLocaleString()} kWh`, "Consumption"]}
+                      contentStyle={{ borderRadius: 10, border: "1px solid #E5EDF6", boxShadow: "0 8px 24px #17365d12", fontSize: 12 }}
+                    />
+                    <Line
+                      type="monotone"
+                      dataKey="consumption"
+                      name="Energy consumption"
+                      stroke="#2874E8"
+                      strokeWidth={3}
+                      dot={{ r: 3.5, fill: "#FFFFFF", stroke: "#2874E8", strokeWidth: 2 }}
+                      activeDot={{ r: 6, fill: "#2874E8", stroke: "#FFFFFF", strokeWidth: 2 }}
+                      connectNulls={false}
+                    />
+                  </LineChart>
+                </ResponsiveContainer>
+              ) : (
+                <div className="manager-chart-empty">No monthly energy readings are available for the selected year.</div>
+              )}
+            </div>
+
+            <div className="manager-chart-footer manager-energy-chart-footer">
+              <div>
+                <span className="manager-chart-legend-dot" style={{ background: "#2874E8" }} />
+                <span>Electricity consumption</span>
+                <strong>kWh</strong>
+              </div>
+            </div>
+          </section>
+
+          <section className="manager-card manager-chart-card manager-distribution-card">
+            <div className="manager-chart-heading">
+              <div>
+                
+                <h3>Facility Type Distribution</h3>
+                <p>{totalReadings.toLocaleString()} hourly energy readings by facility type.</p>
+              </div>
+              <span className="manager-chart-icon blue"><Building2 size={20} /></span>
+            </div>
+
+            <div className="manager-distribution-layout">
+              <div className="manager-donut-wrap">
+                <div className="manager-donut-container">
+                  {energyAnalyticsLoading ? (
+                    <div className="manager-chart-empty">Loading distribution…</div>
+                  ) : facilityDistribution.length > 0 ? (
+                    <>
+                      <ResponsiveContainer width="100%" height="100%">
+                        <PieChart>
+                          <Pie
+                            data={facilityDistribution}
+                            dataKey="records"
+                            nameKey="name"
+                            cx="50%"
+                            cy="50%"
+                            innerRadius="59%"
+                            outerRadius="84%"
+                            paddingAngle={2}
+                            stroke="none"
+                          >
+                            {facilityDistribution.map((entry, index) => (
+                              <Cell key={entry.name} fill={energyChartColors[index % energyChartColors.length]} />
+                            ))}
+                          </Pie>
+                          <Tooltip
+                            formatter={(value) => [Number(value).toLocaleString(), "Hourly readings"]}
+                            contentStyle={{ borderRadius: 10, border: "1px solid #E5EDF6", fontSize: 12 }}
+                          />
+                        </PieChart>
+                      </ResponsiveContainer>
+                      <div className="manager-donut-center">
+                        <strong>{totalReadings.toLocaleString()}</strong>
+                        <span>Readings</span>
+                      </div>
+                    </>
+                  ) : (
+                    <div className="manager-chart-empty">No facility type information is available.</div>
+                  )}
+                </div>
+              </div>
+
+              <div className="manager-facility-legend-box">
+                <div className="manager-facility-legend">
+                  {facilityDistribution.map((item, index) => {
+                    const percentage = totalReadings > 0
+                      ? (Number(item.records || 0) / totalReadings) * 100
+                      : 0;
+                    return (
+                      <div className="manager-facility-legend-item" key={item.name}>
+                        <span
+                          className="manager-chart-legend-dot"
+                          style={{ background: energyChartColors[index % energyChartColors.length] }}
+                        />
+                        <span className="manager-facility-legend-name" title={item.name}>{item.name}</span>
+                        <strong>
+                          {Number(item.records || 0).toLocaleString()}
+                          <small>({percentage.toFixed(1)}%)</small>
+                        </strong>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            </div>
+            <p className="manager-footnote manager-chart-note">Counts represent hourly energy records, not unique facilities.</p>
+          </section>
+        </div>
+
+        <div className="manager-overview-bottom-grid">
+
+          <section className="manager-card manager-management-section">
+            <div className="manager-chart-heading">
+              <div>
+                
+                <h3>System Management</h3>
+                <p>Quick access to administration modules.</p>
+              </div>
+              <SlidersHorizontal size={19} color="#397EB8" />
+            </div>
+            <div className="manager-module-grid">
+              {[
+                { title: "User Management", description: "Manage accounts and access.", icon: Users },
+                { title: "Facility Management", description: "Manage registered facilities.", icon: Building2 },
+                { title: "Roles & Permissions", description: "Review role permissions.", icon: ShieldCheck },
+                { title: "OCR Management", description: "Manage document processing.", icon: FileText },
+              ].map((item) => {
+                const Icon = item.icon;
+                return (
+                  <button
+                    key={item.title}
+                    type="button"
+                    className="manager-module-card"
+                    onClick={() => { setActivePage(item.title); setSearchTerm(""); }}
+                  >
+                    <span className="manager-module-icon"><Icon size={19} /></span>
+                    <span className="manager-module-copy"><strong>{item.title}</strong><small>{item.description}</small></span>
+                    <ArrowUpRight size={16} />
+                  </button>
+                );
+              })}
+            </div>
+          </section>
+        </div>
       </div>
-    </>
+    );
+  };
+
+
+ 
+const renderUsers = () => {
+  // Calculate statistics from actual Firebase data.
+  const totalUsers = users.length;
+
+  const activeUsers = users.filter(
+    (user) => user.status === "Active"
+  ).length;
+
+  const inactiveUsers = totalUsers - activeUsers;
+
+  const roleLabels = {
+    manager: "Manager",
+    analyst: "Analyst",
+    staff: "Staff",
+    stakeholder: "Stakeholder",
+  };
+
+  const roleColors = [
+  "#123B63",
+  "#205B96",
+  "#347FC4",
+  "#91BCEB",
+];
+
+  const roleDistribution = Object.keys(roleLabels).map(
+    (role) => ({
+      name: roleLabels[role],
+      value: users.filter(
+        (user) => user.role?.toLowerCase() === role
+      ).length,
+    })
   );
 
-  const renderUsers = () => (
-    <>
+  const facilityAssignmentCount = users.reduce(
+    (total, user) =>
+      total + (user.facilityIds?.length || 0),
+    0
+  );
+
+  const facilityBreakdown = facilities.map((facility) => {
+    const facilityId =
+      facility.id ||
+      facility.facilityId ||
+      facility.facility_id;
+
+    return {
+      name:
+        facility.facilityName ||
+        facility.name ||
+        facilityId,
+      assignedUsers: users.filter((user) =>
+        (user.facilityIds || []).includes(facilityId)
+      ).length,
+    };
+  }).filter((item) => item.name);
+
+  const activePercentage = totalUsers
+    ? (activeUsers / totalUsers) * 100
+    : 0;
+
+  const analyticsColors = [
+  "#123B63",
+  "#205B96",
+  "#347FC4",
+  "#91BCEB",
+];
+
+  return (
+    <div className="manager-users-page">
+
+      {/* PAGE HEADER */}
       <PageHeading
         eyebrow="ACCESS ADMINISTRATION"
         title="User Management"
-        description="Create demo user entries, assign roles and activate or deactivate access."
-        action={<button className="manager-primary-button" type="button" onClick={() => setModal("user")}><Plus size={17} /> Add User</button>}
+        description="Manage registered users, roles, facility assignments and account access."
+        action={
+          <button
+            className="manager-primary-button"
+            type="button"
+            onClick={() => setModal("user")}
+          >
+            <Plus size={18} />
+            Add User
+          </button>
+        }
       />
-      <section className="manager-card">
-        <div className="manager-table-toolbar">
-          <div><h2>System Users</h2><p>{users.length} registered user profiles</p></div>
-          <label className="manager-search"><Search size={17} /><input value={searchTerm} onChange={(event) => setSearchTerm(event.target.value)} placeholder="Search users..." /></label>
-        </div>
-        {usersLoading && <p className="manager-footnote">Loading user accounts from Firebase...</p>}
-        {usersError && <p className="manager-footnote" role="alert">{usersError}</p>}
-        <div className="manager-table-wrap">
-          <table className="manager-table">
-            <thead>
-            <tr>
-              <th>User</th>
-              <th>Email</th>
-              <th>Role</th>
-              <th>Facilities</th>
-              <th>Status</th>
-              <th>Actions</th>
-            </tr>
-          </thead>
-            <tbody>
-              {filteredUsers.map((user) => (
-                <tr key={user.id}>
-                  <td><strong>{user.name}</strong></td>
-                  <td>{user.email}</td>
-                  <td><select className="manager-role-select" value={user.role} onChange={(event) => updateUserRole(user.id, event.target.value)}><option value="manager">Manager</option><option value="analyst">Analyst</option><option value="staff">Staff</option><option value="stakeholder">Stakeholder</option></select></td>
-                  <td><span className={`manager-status-pill ${user.status === "Active" ? "active" : "inactive"}`}>{user.status}</span></td>
-                  <td>
-  {user.role === "staff" || user.role === "analyst" ? (
-    <button
-      type="button"
-      className="manager-text-button"
-      onClick={() => openFacilityAssignment(user)}
-    >
-      Assign ({user.facilityIds?.length || 0})
-    </button>
-  ) : (
-    <span className="manager-footnote">Not applicable</span>
-  )}
-</td>
 
-<td>
-  <span
-    className={`manager-status-pill ${
-      user.status === "Active" ? "active" : "inactive"
-    }`}
-  >
-    {user.status}
-  </span>
-</td>
+      {/* KPI CARDS */}
+      <div className="manager-user-kpi-grid">
 
-<td>
-  <button
-    type="button"
-    className="manager-text-button"
-    onClick={() => toggleUserStatus(user.id)}
-  >
-    {user.status === "Active" ? "Deactivate" : "Activate"}
-  </button>
-</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-          {filteredUsers.length === 0 && <EmptyState icon={Users} title="No users found" description="Try another search term." />}
-        </div>
-      </section>
-      <p className="manager-footnote">User profiles and role/status changes are read from and saved to Firestore. Creating Firebase Authentication accounts is a separate secure workflow and is not performed by this form.</p>
-    </>
-  );
+        <article className="manager-user-kpi blue">
+          <div className="manager-user-kpi-top">
+            <span>Total Registered Users</span>
+            <Users size={21} />
+          </div>
+          <strong>{usersLoading ? "—" : totalUsers.toLocaleString()}</strong>
+          <small>All registered profiles</small>
+        </article>
 
-  const renderRoles = () => (
-    <>
-      <PageHeading eyebrow="ACCESS CONTROL" title="Roles & Permissions" description="Review the four EnergyLens roles and their intended responsibilities." />
-      <div className="manager-role-grid">
-        {ROLE_DETAILS.map((item) => (
-          <article className="manager-card manager-role-card" key={item.role}>
-            <div className="manager-role-title"><span className={`manager-role-symbol ${item.role.toLowerCase()}`}><ShieldCheck size={20} /></span><div><h2>{item.role}</h2><p>{item.description}</p></div></div>
-            <ul>{item.permissions.map((permission) => <li key={permission}><CheckCircle2 size={16} />{permission}</li>)}</ul>
-          </article>
-        ))}
+        <article className="manager-user-kpi green">
+          <div className="manager-user-kpi-top">
+            <span>Active Accounts</span>
+            <UserCheck size={21} />
+          </div>
+          <strong>{usersLoading ? "—" : activeUsers.toLocaleString()}</strong>
+          <small>
+            {activePercentage.toFixed(1)}% of registered users
+          </small>
+        </article>
+
+        <article className="manager-user-kpi purple">
+          <div className="manager-user-kpi-top">
+            <span>Facility Assignments</span>
+            <Building2 size={21} />
+          </div>
+          <strong>
+            {usersLoading ? "—" : facilityAssignmentCount.toLocaleString()}
+          </strong>
+          <small>Total user-to-facility assignments</small>
+        </article>
+
+        <article className="manager-user-kpi orange">
+          <div className="manager-user-kpi-top">
+            <span>Inactive Accounts</span>
+            <UserX size={21} />
+          </div>
+          <strong>{usersLoading ? "—" : inactiveUsers.toLocaleString()}</strong>
+          <small>Accounts currently inactive</small>
+        </article>
+
       </div>
-      <p className="manager-footnote">These permissions reflect the role descriptions provided for the EnergyLens project. Actual enforcement must be implemented with Firebase security rules and application-level authorization.</p>
-    </>
-  );
 
-  
-const renderFacilities = () => (
+      {/* ANALYTICS */}
+      <div className="manager-user-analytics-grid">
+
+        {/* ROLE DISTRIBUTION */}
+        <section className="manager-card manager-user-analytics-card">
+          <div className="manager-user-section-heading">
+            <div>
+              <span>ACCESS CONTROL</span>
+              <h2>User Roles & Permission Coverage</h2>
+              <p>Distribution of registered users across system roles.</p>
+            </div>
+            <ShieldCheck size={21} />
+          </div>
+
+          <div className="manager-user-role-chart">
+
+            {usersLoading ? (
+              <div className="manager-chart-empty">
+                Loading user analytics...
+              </div>
+            ) : totalUsers > 0 ? (
+              <>
+                <div className="manager-user-donut">
+                  <ResponsiveContainer width="100%" height="100%">
+                    <PieChart>
+                      <Pie
+                        data={roleDistribution}
+                        dataKey="value"
+                        nameKey="name"
+                        innerRadius="62%"
+                        outerRadius="85%"
+                        paddingAngle={4}
+                        stroke="none"
+                      >
+                        {roleDistribution.map((entry, index) => (
+                          <Cell
+                            key={entry.name}
+                            fill={analyticsColors[index]}
+                          />
+                        ))}
+                      </Pie>
+
+                      <Tooltip
+                        formatter={(value) => [
+                          value,
+                          "Users",
+                        ]}
+                      />
+                    </PieChart>
+                  </ResponsiveContainer>
+
+                  <div className="manager-user-donut-center">
+                    <strong>{totalUsers}</strong>
+                    <span>Users</span>
+                  </div>
+                </div>
+
+                <div className="manager-user-role-legend">
+                  {roleDistribution.map((item, index) => (
+                    <div key={item.name}>
+                      <span
+                        className="manager-user-legend-dot"
+                        style={{
+                          background: analyticsColors[index],
+                        }}
+                      />
+                      <span>{item.name}</span>
+                      <strong>{item.value}</strong>
+                    </div>
+                  ))}
+                </div>
+              </>
+            ) : (
+              <div className="manager-chart-empty">
+                No registered users available.
+              </div>
+            )}
+
+          </div>
+        </section>
+
+        {/* FACILITY ASSIGNMENTS */}
+        <section className="manager-card manager-user-analytics-card">
+          <div className="manager-user-section-heading">
+            <div>
+              <span>FACILITY ACCESS</span>
+              <h2>Facility Assignment Breakdown</h2>
+              <p>Number of users assigned to each facility.</p>
+            </div>
+            <Building2 size={21} />
+          </div>
+
+          <div className="manager-user-facility-chart">
+            {usersLoading || facilitiesLoading ? (
+              <div className="manager-chart-empty">
+                Loading facility assignments...
+              </div>
+            ) : facilityBreakdown.length > 0 ? (
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart
+                  data={facilityBreakdown}
+                  margin={{
+                    top: 10,
+                    right: 12,
+                    left: -15,
+                    bottom: 35,
+                  }}
+                  barCategoryGap="30%"
+                >
+                  <CartesianGrid
+                    strokeDasharray="3 3"
+                    vertical={false}
+                    stroke="#E9EFF6"
+                  />
+
+                  <XAxis
+                    dataKey="name"
+                    interval={0}
+                    angle={-25}
+                    textAnchor="end"
+                    tick={{
+                      fill: "#718096",
+                      fontSize: 10,
+                    }}
+                    axisLine={false}
+                    tickLine={false}
+                  />
+
+                  <YAxis
+                    allowDecimals={false}
+                    tick={{
+                      fill: "#8794A6",
+                      fontSize: 11,
+                    }}
+                    axisLine={false}
+                    tickLine={false}
+                  />
+
+                  <Tooltip
+                    formatter={(value) => [
+                      value,
+                      "Assigned users",
+                    ]}
+                  />
+
+                  <Bar
+                    dataKey="assignedUsers"
+                    name="Assigned users"
+                    radius={[5, 5, 0, 0]}
+                    maxBarSize={38}
+                  >
+                    {facilityBreakdown.map((item, index) => (
+                      <Cell
+                        key={item.name}
+                        fill={
+                          analyticsColors[
+                            index % analyticsColors.length
+                          ]
+                        }
+                      />
+                    ))}
+                  </Bar>
+                </BarChart>
+              </ResponsiveContainer>
+            ) : (
+              <div className="manager-chart-empty">
+                No facility assignment data available.
+              </div>
+            )}
+          </div>
+        </section>
+
+      </div>
+
+      {/* USER DIRECTORY + SECURITY SUMMARY */}
+      <div className="manager-user-bottom-grid">
+
+        {/* USER DIRECTORY */}
+        <section className="manager-card manager-user-directory">
+
+          <div className="manager-user-directory-heading">
+            <div>
+              
+              <h2>System Users & Access Matrix</h2>
+              <p>
+                Manage registered accounts and their access permissions.
+              </p>
+            </div>
+
+            <button
+              className="manager-primary-button"
+              type="button"
+              onClick={() => setModal("user")}
+            >
+              <Plus size={17} />
+              Add User
+            </button>
+          </div>
+
+          <div className="manager-table-toolbar">
+            <div>
+              <h2>Registered Users</h2>
+              <p>{filteredUsers.length} matching profiles</p>
+            </div>
+
+            <label className="manager-search">
+              <Search size={17} />
+              <input
+                value={searchTerm}
+                onChange={(event) => setSearchTerm(event.target.value)}
+                placeholder="Search users..."
+              />
+            </label>
+          </div>
+
+          {usersLoading && (
+            <p className="manager-footnote">
+              Loading user accounts from Firebase...
+            </p>
+          )}
+
+          {usersError && (
+            <p className="manager-footnote" role="alert">
+              {usersError}
+            </p>
+          )}
+
+          <div className="manager-table-wrap">
+            <table className="manager-table manager-user-table">
+              <thead>
+                <tr>
+                  <th>User</th>
+                  <th>Email</th>
+                  <th>Role</th>
+                  <th>Facilities</th>
+                  <th>Status</th>
+                  <th>Actions</th>
+                </tr>
+              </thead>
+
+              <tbody>
+                {filteredUsers.map((user) => (
+                  <tr key={user.id}>
+                    <td>
+                      <strong>{user.name || "Unnamed User"}</strong>
+                    </td>
+
+                    <td>{user.email || "—"}</td>
+
+                    <td>
+                      <select
+                        className="manager-role-select"
+                        value={user.role}
+                        onChange={(event) =>
+                          updateUserRole(user.id, event.target.value)
+                        }
+                      >
+                        <option value="manager">Manager</option>
+                        <option value="analyst">Analyst</option>
+                        <option value="staff">Staff</option>
+                        <option value="stakeholder">Stakeholder</option>
+                      </select>
+                    </td>
+
+                    <td>
+                      {["staff", "analyst"].includes(user.role) ? (
+                        <button
+                          type="button"
+                          className="manager-text-button"
+                          onClick={() => openFacilityAssignment(user)}
+                        >
+                          Assign ({user.facilityIds?.length || 0})
+                        </button>
+                      ) : (
+                        <span className="manager-footnote">
+                          Not applicable
+                        </span>
+                      )}
+                    </td>
+
+                    <td>
+                      <span
+                        className={`manager-status-pill ${
+                          user.status === "Active"
+                            ? "active"
+                            : "inactive"
+                        }`}
+                      >
+                        {user.status}
+                      </span>
+                    </td>
+
+                    <td>
+                      <button
+                        type="button"
+                        className="manager-text-button"
+                        onClick={() => toggleUserStatus(user.id)}
+                      >
+                        {user.status === "Active"
+                          ? "Deactivate"
+                          : "Activate"}
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+
+            {!usersLoading && filteredUsers.length === 0 && (
+              <EmptyState
+                icon={Users}
+                title="No users found"
+                description="Try another search term."
+              />
+            )}
+          </div>
+        </section>
+
+        {/* SECURITY SUMMARY */}
+        <aside className="manager-card manager-user-security-card">
+
+          <div className="manager-user-section-heading">
+            <div>
+              
+              <h2>Role & Security Summary</h2>
+              <p>Current account status overview.</p>
+            </div>
+            <ShieldCheck size={21} />
+          </div>
+
+          <div className="manager-user-security-stat">
+            <span>Active accounts</span>
+            <strong>{activeUsers}</strong>
+          </div>
+
+          <div className="manager-user-security-stat">
+            <span>Inactive accounts</span>
+            <strong>{inactiveUsers}</strong>
+          </div>
+
+          <div className="manager-user-security-stat">
+            <span>Registered roles</span>
+            <strong>
+              {roleDistribution.filter((item) => item.value > 0).length}
+            </strong>
+          </div>
+
+          <div className="manager-user-security-stat">
+            <span>Facility assignments</span>
+            <strong>{facilityAssignmentCount}</strong>
+          </div>
+
+        </aside>
+
+      </div>
+
+    </div>
+  );
+};
+
+
+const renderRoles = () => (
   <>
     <PageHeading
-      eyebrow="FACILITY ADMINISTRATION"
-      title="Facility Management"
-      description="Manage registered EnergyLens facilities."
-      action={
-        <button
-          className="manager-primary-button"
-          type="button"
-          onClick={() => {
-            setEditingFacility(null);
-            setNewFacility(EMPTY_FACILITY);
-            setModal("facility");
-          }}
-        >
-          <Plus size={17} /> Add Facility
-        </button>
-      }
+      eyebrow="ACCESS CONTROL"
+      title="Roles & Permissions"
+      description="Manage role descriptions and permission information across EnergyLens."
     />
 
-    <section className="manager-card">
-      <div className="manager-table-toolbar">
-        <div>
-          <h2>Registered Facilities</h2>
-          <p>{facilities.length} registered facilities</p>
-        </div>
-
-        <label className="manager-search">
-          <Search size={17} />
-          <input
-            value={searchTerm}
-            onChange={(event) =>
-              setSearchTerm(event.target.value)
-            }
-            placeholder="Search facilities..."
-          />
-        </label>
+    {roleNotice && (
+      <div className="manager-role-notice">
+        {roleNotice}
       </div>
+    )}
 
-      {facilitiesLoading ? (
-        <p className="manager-footnote">
-          Loading facilities from Firestore...
-        </p>
-      ) : facilitiesError ? (
+    {rolesError && (
+      <div className="manager-error-message" role="alert">
+        {rolesError}
+      </div>
+    )}
+
+    {rolesLoading ? (
+      <section className="manager-card">
+        <p>Loading role permissions...</p>
+      </section>
+    ) : (
+      <div className="manager-role-grid">
+        {rolePermissions.map((item) => {
+          const isEditing = editingRole === item.role;
+
+          return (
+            <article
+              className="manager-card manager-role-card"
+              key={item.role}
+            >
+              <div className="manager-role-title">
+                <span
+                  className={`manager-role-symbol ${item.role.toLowerCase()}`}
+                >
+                  <ShieldCheck size={22} />
+                </span>
+
+                <div className="manager-role-heading-content">
+                  <h2>{item.role}</h2>
+                  {isEditing ? (
+                    <textarea
+                      className="manager-role-input"
+                      value={roleEditDraft.description}
+                      onChange={(event) =>
+                        setRoleEditDraft((previous) => ({
+                          ...previous,
+                          description: event.target.value,
+                        }))
+                      }
+                      rows={2}
+                      placeholder="Enter role description"
+                    />
+                  ) : (
+                    <p>{item.description}</p>
+                  )}
+                </div>
+
+                {!isEditing && (
+                  <button
+                    type="button"
+                    className="manager-role-edit-button"
+                    onClick={() => {
+                      setRoleNotice("");
+                      setRolesError("");
+                      setEditingRole(item.role);
+                      setRoleEditDraft({
+                        ...item,
+                        permissions: [...item.permissions],
+                      });
+                    }}
+                  >
+                    <Pencil size={16} />
+                    Edit
+                  </button>
+                )}
+              </div>
+
+              <div className="manager-role-permissions">
+                <h3>Permissions</h3>
+
+                {(isEditing
+                  ? roleEditDraft.permissions
+                  : item.permissions
+                ).map((permission, index) => (
+                  <div
+                    className="manager-role-permission-row"
+                    key={index}
+                  >
+                    <CheckCircle2 size={19} />
+
+                    {isEditing ? (
+                      <>
+                        <input
+                          className="manager-role-input"
+                          value={permission}
+                          onChange={(event) => {
+                            const updated = [
+                              ...roleEditDraft.permissions,
+                            ];
+
+                            updated[index] = event.target.value;
+
+                            setRoleEditDraft((previous) => ({
+                              ...previous,
+                              permissions: updated,
+                            }));
+                          }}
+                        />
+
+                        <button
+                          type="button"
+                          className="manager-role-remove-button"
+                          onClick={() =>
+                            setRoleEditDraft((previous) => ({
+                              ...previous,
+                              permissions:
+                                previous.permissions.filter(
+                                  (_, i) => i !== index
+                                ),
+                            }))
+                          }
+                          aria-label="Remove permission"
+                        >
+                          <Trash2 size={16} />
+                        </button>
+                      </>
+                    ) : (
+                      <span>{permission}</span>
+                    )}
+                  </div>
+                ))}
+
+                {isEditing && (
+                  <button
+                    type="button"
+                    className="manager-role-add-button"
+                    onClick={() =>
+                      setRoleEditDraft((previous) => ({
+                        ...previous,
+                        permissions: [
+                          ...previous.permissions,
+                          "",
+                        ],
+                      }))
+                    }
+                  >
+                    <Plus size={16} /> Add Permission
+                  </button>
+                )}
+              </div>
+
+              {isEditing && (
+                <div className="manager-role-edit-actions">
+                  <button
+                    type="button"
+                    className="manager-role-cancel-button"
+                    disabled={roleSaving}
+                    onClick={() => {
+                      setEditingRole(null);
+                      setRoleEditDraft(null);
+                    }}
+                  >
+                    Cancel
+                  </button>
+
+                  <button
+                    type="button"
+                    className="manager-primary-button"
+                    disabled={roleSaving}
+                    onClick={async () => {
+                      try {
+                        setRoleSaving(true);
+                        setRolesError("");
+                        setRoleNotice("");
+
+                        await saveRolePermissions(roleEditDraft);
+
+                        setRolePermissions((previous) =>
+                          previous.map((role) =>
+                            role.role === editingRole
+                              ? { ...roleEditDraft }
+                              : role
+                          )
+                        );
+
+                        setEditingRole(null);
+                        setRoleEditDraft(null);
+                        setRoleNotice(
+                          `${item.role} permissions saved successfully.`
+                        );
+                      } catch (error) {
+                        setRolesError(error.message);
+                      } finally {
+                        setRoleSaving(false);
+                      }
+                    }}
+                  >
+                    {roleSaving ? "Saving..." : "Save Changes"}
+                  </button>
+                </div>
+              )}
+            </article>
+          );
+        })}
+      </div>
+    )}
+
+    
+<div className="manager-role-security-notice">
+  <ShieldCheck size={21} />
+
+  <div>
+    <strong>Important: Security & Permission Notice</strong>
+    <p>
+      Changes made here update role descriptions and permission
+      information stored in Firestore. They do not automatically
+      modify Firebase Security Rules or application-level access
+      controls. Actual authorization changes must also be
+      implemented and verified in the security configuration.
+    </p>
+  </div>
+</div>
+
+  </>
+);
+
+
+const renderFacilities = () => {
+  const facilityColors = ["#2878C8", "#16A085", "#D99A36", "#8063C8", "#D66B83", "#5B8DEF", "#7C91A8"];
+  const typeCounts = facilities.reduce((counts, facility) => {
+    const type = String(facility.facilityType || "Other");
+    counts[type] = (counts[type] || 0) + 1;
+    return counts;
+  }, {});
+  const typeChartData = Object.entries(typeCounts).map(([name, value]) => ({ name, value }));
+  const areaValues = facilities.map((facility) => ({
+    name: facility.facilityName || "Unnamed facility",
+    area: Number(String(facility.facilitySize ?? "").replace(/,/g, "")) || 0,
+  }));
+  const totalArea = areaValues.reduce((sum, item) => sum + item.area, 0);
+  const largestFacility = [...areaValues].sort((a, b) => b.area - a.area)[0];
+  const areaChartData = [...areaValues]
+    .filter((item) => item.area > 0)
+    .sort((a, b) => b.area - a.area)
+    .slice(0, 7);
+  const mostCommonType = [...typeChartData].sort((a, b) => b.value - a.value)[0];
+  const totalFacilityPages = Math.max(1, Math.ceil(filteredFacilities.length / FACILITIES_PER_PAGE));
+  const safeFacilityPage = Math.min(facilityPage, totalFacilityPages);
+  const visibleFacilities = filteredFacilities.slice(
+    (safeFacilityPage - 1) * FACILITIES_PER_PAGE,
+    safeFacilityPage * FACILITIES_PER_PAGE
+  );
+  const firstFacilityNumber = filteredFacilities.length
+    ? (safeFacilityPage - 1) * FACILITIES_PER_PAGE + 1
+    : 0;
+  const lastFacilityNumber = Math.min(safeFacilityPage * FACILITIES_PER_PAGE, filteredFacilities.length);
+
+  const exportFacilities = () => {
+    if (!filteredFacilities.length) {
+      showNotice("There are no facilities to export.");
+      return;
+    }
+    const headers = ["Facility Name", "Facility Size (m²)", "Location", "Facility Type", "Status", "Facility ID"];
+    const cell = (value) => `"${String(value ?? "").replace(/"/g, '""')}"`;
+    const rows = filteredFacilities.map((facility) => [
+      facility.facilityName,
+      facility.facilitySize,
+      facility.location,
+      facility.facilityType,
+      facility.active === false ? "Inactive" : "Active",
+      facility.facilityId,
+    ]);
+    const csv = [headers, ...rows].map((row) => row.map(cell).join(",")).join("\r\n");
+    const blob = new Blob(["\uFEFF", csv], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const anchor = document.createElement("a");
+    anchor.href = url;
+    anchor.download = "energylens-facilities.csv";
+    document.body.appendChild(anchor);
+    anchor.click();
+    anchor.remove();
+    URL.revokeObjectURL(url);
+    showNotice(`Exported ${filteredFacilities.length} facilities.`);
+  };
+
+  return (
+    <div className="manager-facility-dashboard">
+      <PageHeading
+        eyebrow="FACILITY ADMINISTRATION"
+        title="Facility Management"
+        description="Monitor your facility portfolio, review facility distribution and manage registered locations."
+        action={
+          <button
+            className="manager-primary-button"
+            type="button"
+            onClick={() => {
+              setEditingFacility(null);
+              setNewFacility(EMPTY_FACILITY);
+              setModal("facility");
+            }}
+          >
+            <Plus size={17} /> Add Facility
+          </button>
+        }
+      />
+
+      {facilitiesError && (
         <div className="manager-error-message" role="alert">
           {facilitiesError}
           <button
@@ -1210,291 +2276,506 @@ const renderFacilities = () => (
                 setFacilitiesError("");
                 setFacilities(await getAllFacilities());
               } catch (error) {
-                setFacilitiesError(error.message);
+                setFacilitiesError(error.message || "Unable to load facilities.");
               } finally {
                 setFacilitiesLoading(false);
               }
             }}
-          >
-            Retry
-          </button>
-        </div>
-      ) : (
-        <div className="manager-table-wrap">
-          <table className="manager-table">
-            <thead>
-              <tr>
-                <th>Facility</th>
-                <th>Size (m²)</th>
-                <th>Location</th>
-                <th>Type</th>
-                <th>Status</th>
-                <th>Actions</th>
-              </tr>
-            </thead>
-
-            <tbody>
-              {filteredFacilities.map((facility) => (
-                <tr key={facility.facilityId}>
-                  <td>
-                    <strong>{facility.facilityName}</strong>
-                  </td>
-
-                  <td>{facility.facilitySize}</td>
-
-                  <td>{facility.location || "—"}</td>
-
-                  <td>{facility.facilityType}</td>
-
-                  <td>
-                    <span className="manager-status-pill active">
-                      Active
-                    </span>
-                  </td>
-
-                  <td>
-                    <button
-                      type="button"
-                      className="manager-text-button"
-                      disabled={facilitySaving}
-                      onClick={() => openFacilityEditor(facility)}
-                    >
-                      Edit
-                    </button>
-
-                    {" "}
-
-                    <button
-                      type="button"
-                      className="manager-text-button"
-                      disabled={facilitySaving}
-                      onClick={() => handleArchiveFacility(facility)}
-                    >
-                      Archive
-                    </button>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-
-          {filteredFacilities.length === 0 && (
-            <EmptyState
-              icon={Building2}
-              title="No facilities found"
-              description="Add a facility or try another search term."
-            />
-          )}
+          >Retry</button>
         </div>
       )}
-    </section>
 
-    <p className="manager-footnote">
-      Facility information is stored in Firebase Firestore.
-    </p>
-  </>
-);
-
-
-
-const renderRecords = () => (
-  <>
-    <PageHeading
-      eyebrow="DATA OVERSIGHT"
-      title="All Records"
-      description="View, edit and delete submitted records across all five EnergyLens data categories."
-    />
-
-    <div className="manager-record-category-grid">
-      <button
-        type="button"
-        className={`manager-record-category-card ${recordCategory === "All" ? "selected" : ""}`}
-        onClick={() => changeRecordCategory("All")}
-      >
-        <span>All Categories</span>
-        <strong>{Object.values(recordCounts).reduce((sum, count) => sum + Number(count || 0), 0)}</strong>
-      </button>
-
-      {RECORD_CATEGORIES.map((category) => {
-        const count = Number(recordCounts[category.key] || 0);
-
-        return (
-          <button
-            type="button"
-            key={category.key}
-            className={`manager-record-category-card ${recordCategory === category.key ? "selected" : ""}`}
-            onClick={() => changeRecordCategory(category.key)}
-          >
-            <span>{category.label}</span>
-            <strong>{count}</strong>
-          </button>
-        );
-      })}
-    </div>
-
-    <section className="manager-card">
-      <div className="manager-table-toolbar">
-        <div>
-          <h2>
-            {recordCategory === "All"
-              ? "Submitted Data"
-              : getRecordCategoryLabel(recordCategory)}
-          </h2>
-          <p>
-            {filteredRecords.length} shown on this page ·{" "}
-            {cumulativeRecordsLoaded.toLocaleString()} of{" "}
-            {totalRecordCount.toLocaleString()} records loaded
-          </p>
-        </div>
-
-        <label className="manager-search">
-          <Search size={17} />
-          <input
-            value={searchTerm}
-            onChange={(event) => setSearchTerm(event.target.value)}
-            placeholder="Search facility, reference or details..."
-          />
-        </label>
-      </div>
-
-      {recordsLoading ? (
-        <p className="manager-footnote">
-          Loading records from Firebase...
-        </p>
-      ) : recordsError ? (
-        <div className="manager-error-message" role="alert">
-          {recordsError}
-        </div>
-      ) : filteredRecords.length > 0 ? (
-        <>
-          <div className="manager-table-wrap">
-            <table className="manager-table manager-records-table">
-              <thead>
-                <tr>
-                  <th>Category</th>
-                  <th>Facility / Equipment</th>
-                  <th>Reference / Date</th>
-                  <th>Submitted</th>
-                  <th>Record ID</th>
-                  <th>Actions</th>
-                </tr>
-              </thead>
-
-              <tbody>
-                {filteredRecords.map((record, index) => (
-                  <tr key={`${record.category}-${record.id ?? index}`}>
-                    <td>
-                      <span className="manager-category-tag">
-                        {getRecordCategoryLabel(record.category)}
-                      </span>
-                    </td>
-
-                    <td>
-                      <strong>
-                        {formatRecordValue(
-                          record.facility ||
-                          record.facility_name ||
-                          record.equipment_name ||
-                          record.building_name
-                        )}
-                      </strong>
-                    </td>
-
-                    <td>
-                      {formatRecordValue(
-                        record.record_date ||
-                        record.billing_start ||
-                        record.invoice_reference ||
-                        record.equipment_id ||
-                        record.meter_number
-                      )}
-                    </td>
-
-                    <td>
-                      {formatRecordValue(
-                        record.savedAt ||
-                        record.createdAt ||
-                        record.created_at
-                      )}
-                    </td>
-
-                    <td>{record.id ?? "—"}</td>
-
-                    <td>
-                      <div className="manager-record-actions">
-                        <button
-                          type="button"
-                          className="manager-edit-button"
-                          onClick={() => openRecordEditor(record)}
-                        >
-                          <Pencil size={14} /> Edit
-                        </button>
-
-                        <button
-                          type="button"
-                          className="manager-delete-button"
-                          onClick={() => setRecordToDelete(record)}
-                        >
-                          <Trash2 size={14} /> Delete
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+      <section className="manager-facility-kpis">
+        <article className="manager-facility-kpi">
+          <div className="manager-facility-kpi-top">
+            <span>Total Facilities</span>
+            <span className="manager-facility-kpi-icon"><Building2 size={17} /></span>
           </div>
+          <strong>{facilitiesLoading ? "…" : facilities.length.toLocaleString()}</strong>
+          <small>Currently registered facilities</small>
+        </article>
+        <article className="manager-facility-kpi">
+          <div className="manager-facility-kpi-top">
+            <span>Total Facility Area</span>
+            <span className="manager-facility-kpi-icon"><Layers size={17} /></span>
+          </div>
+          <strong>{facilitiesLoading ? "…" : `${totalArea.toLocaleString(undefined, { maximumFractionDigits: 1 })} m²`}</strong>
+          <small>Combined registered floor area</small>
+        </article>
+        <article className="manager-facility-kpi">
+          <div className="manager-facility-kpi-top">
+            <span>Facility Categories</span>
+            <span className="manager-facility-kpi-icon"><BarChart3 size={17} /></span>
+          </div>
+          <strong>{facilitiesLoading ? "…" : typeChartData.length}</strong>
+          <small>Distinct facility types</small>
+        </article>
+        <article className="manager-facility-kpi">
+          <div className="manager-facility-kpi-top">
+            <span>Largest Facility</span>
+            <span className="manager-facility-kpi-icon"><ArrowUpRight size={17} /></span>
+          </div>
+          <strong>{facilitiesLoading ? "…" : largestFacility?.area ? `${largestFacility.area.toLocaleString()} m²` : "—"}</strong>
+          <small>{largestFacility?.name || "No facility size available"}</small>
+        </article>
+      </section>
 
-          <div className="manager-pagination">
-            <span>
-              Page {recordPage} · Showing {filteredRecords.length} records ·{" "}
-              {cumulativeRecordsLoaded.toLocaleString()} of{" "}
-              {totalRecordCount.toLocaleString()} records loaded
-            </span>
-            <div className="manager-pagination-actions">
-              <button
-                type="button"
-                className="manager-secondary-button"
-                onClick={goToPreviousRecordPage}
-                disabled={recordPage === 1 || recordsLoading}
+      <section className="manager-facility-chart-grid">
+        <article className="manager-card manager-facility-chart-card">
+          <div className="manager-facility-section-heading">
+            <div>
+              <span>FACILITY PORTFOLIO</span>
+              <h2>Facility Size Overview</h2>
+              <p>Largest registered facilities by floor area.</p>
+            </div>
+            <span className="manager-facility-heading-icon"><BarChart3 size={18} /></span>
+          </div>
+          {facilitiesLoading ? (
+            <div className="manager-facility-loading">Loading facility data…</div>
+          ) : areaChartData.length ? (
+            <div className="manager-facility-bar-chart">
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart data={areaChartData} margin={{ top: 8, right: 8, left: 0, bottom: 35 }}>
+                  <CartesianGrid stroke="#edf1f6" strokeDasharray="3 3" vertical={false} />
+                  <XAxis dataKey="name" tick={{ fill: "#8291a5", fontSize: 9 }} angle={-18} textAnchor="end" interval={0} />
+                  <YAxis tick={{ fill: "#8291a5", fontSize: 9 }} />
+                  <Tooltip formatter={(value) => [`${Number(value).toLocaleString()} m²`, "Facility area"]} />
+                  <Bar dataKey="area" fill="#397EB8" radius={[5, 5, 0, 0]} />
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
+          ) : (
+            <div className="manager-chart-empty">No facility size data available.</div>
+          )}
+        </article>
+
+        <article className="manager-card manager-facility-chart-card">
+          <div className="manager-facility-section-heading">
+            <div>
+              <span>PORTFOLIO MIX</span>
+              <h2>Facilities by Type</h2>
+              <p>Distribution of registered facility categories.</p>
+            </div>
+            <span className="manager-facility-heading-icon"><Layers size={18} /></span>
+          </div>
+          {facilitiesLoading ? (
+            <div className="manager-facility-loading">Loading facility data…</div>
+          ) : typeChartData.length ? (
+            <div className="manager-facility-donut-layout">
+              <div className="manager-facility-donut-wrap">
+                <ResponsiveContainer width="100%" height="100%">
+                  <PieChart>
+                    <Pie data={typeChartData} dataKey="value" nameKey="name" innerRadius="62%" outerRadius="88%" paddingAngle={3}>
+                      {typeChartData.map((entry, index) => (
+                        <Cell key={entry.name} fill={facilityColors[index % facilityColors.length]} />
+                      ))}
+                    </Pie>
+                    <Tooltip />
+                  </PieChart>
+                </ResponsiveContainer>
+                <div className="manager-facility-donut-center">
+                  <strong>{facilities.length}</strong>
+                  <span>Facilities</span>
+                </div>
+              </div>
+              <div className="manager-facility-type-legend">
+                {typeChartData.map((item, index) => (
+                  <div className="manager-facility-type-legend-item" key={item.name}>
+                    <span className="manager-facility-legend-dot" style={{ background: facilityColors[index % facilityColors.length] }} />
+                    <span className="manager-facility-type-name" title={item.name}>{item.name}</span>
+                    <strong>{item.value}</strong>
+                  </div>
+                ))}
+              </div>
+            </div>
+          ) : (
+            <div className="manager-chart-empty">No facility categories available.</div>
+          )}
+        </article>
+      </section>
+
+      <section className="manager-facility-bottom-grid">
+        <article className="manager-card manager-facility-directory-card">
+          <div className="manager-facility-directory-heading">
+            <div>
+              <span>FACILITY DIRECTORY</span>
+              <h2>Registered Facilities</h2>
+              <p>{filteredFacilities.length} matching facilities in your portfolio.</p>
+            </div>
+              <div className="manager-facility-directory-actions">
+              <label className="manager-search manager-facility-search">
+                <Search size={16} />
+                <input
+                  value={searchTerm}
+                  onChange={(event) => {
+                    setSearchTerm(event.target.value);
+                    setFacilityPage(1);
+                  }}
+                  placeholder="Search facilities…"
+                  aria-label="Search facilities"
+                />
+              </label>
+              <select
+                className="manager-role-select"
+                value={facilityTypeFilter}
+                onChange={(event) => {
+                  setFacilityTypeFilter(event.target.value);
+                  setFacilityPage(1);
+                }}
+                aria-label="Filter by facility type"
               >
-                Previous
-              </button>
-              <button
-                type="button"
-                className="manager-secondary-button"
-                onClick={goToNextRecordPage}
-                disabled={!hasNextPage || recordsLoading}
-              >
-                Next
+                <option value="All">All types</option>
+                {Object.keys(typeCounts).sort().map((type) => <option key={type} value={type}>{type}</option>)}
+              </select>
+              <button type="button" className="manager-secondary-button" onClick={exportFacilities}>
+                <Download size={14} /> Export
               </button>
             </div>
           </div>
-        </>
-      ) : (
-        <EmptyState
-          icon={Database}
-          title={
-            totalRecordCount > 0
-              ? "No matching records on this page"
-              : "No records available yet"
-          }
-          description={
-            totalRecordCount > 0
-              ? "Change the search term or move to another page."
-              : "Records saved from the Staff workspace will appear here."
-          }
-        />
-      )}
-    </section>
 
-    <p className="manager-footnote">
-      Manager controls allow records to be edited and deleted directly in Firestore.
-    </p>
-  </>
-);
+          {facilitiesLoading ? (
+            <div className="manager-facility-loading">Loading facilities from Firestore…</div>
+          ) : (
+            <>
+              <div className="manager-table-wrap">
+                <table className="manager-table manager-facility-table">
+                  <thead>
+                    <tr>
+                      <th>Facility</th>
+                      <th>Size (m²)</th>
+                      <th>Location</th>
+                      <th>Type</th>
+                      <th>Status</th>
+                      <th>Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {visibleFacilities.map((facility) => (
+                      <tr key={facility.facilityId}>
+                        <td>
+                          <div className="manager-facility-name-cell">
+                            <span><Building2 size={14} /></span>
+                            <strong title={facility.facilityName}>{facility.facilityName || "Unnamed facility"}</strong>
+                          </div>
+                        </td>
+                        <td>{Number(String(facility.facilitySize ?? "").replace(/,/g, "")) ? Number(String(facility.facilitySize).replace(/,/g, "")).toLocaleString() : "—"}</td>
+                        <td>
+                          {facility.location ? (
+                            <span className="manager-facility-location"><Building2 size={13} /><span>{facility.location}</span></span>
+                          ) : (
+                            <span className="manager-facility-location-missing">Not provided</span>
+                          )}
+                        </td>
+                        <td><span className="manager-category-tag">{facility.facilityType || "Other"}</span></td>
+                        <td><span className={`manager-status-pill ${facility.active === false ? "inactive" : "active"}`}>{facility.active === false ? "Inactive" : "Active"}</span></td>
+                        <td>
+                          <div className="manager-facility-row-actions">
+                            <button type="button" className="manager-facility-edit-action" disabled={facilitySaving} onClick={() => openFacilityEditor(facility)}><Pencil size={13} /> Edit</button>
+                            <button type="button" className="manager-facility-archive-action" disabled={facilitySaving} onClick={() => handleArchiveFacility(facility)}><Trash2 size={13} /> Archive</button>
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+                {filteredFacilities.length === 0 && (
+                  <EmptyState icon={Building2} title="No facilities found" description="Try changing your search or facility type filter, or add a new facility." />
+                )}
+              </div>
+              <div className="manager-facility-pagination">
+                <span>Showing {firstFacilityNumber}–{lastFacilityNumber} of {filteredFacilities.length} facilities</span>
+                <div>
+                  <button type="button" disabled={safeFacilityPage <= 1} onClick={() => setFacilityPage((page) => Math.max(1, page - 1))}>Previous</button>
+                  <strong>Page {safeFacilityPage} of {totalFacilityPages}</strong>
+                  <button type="button" disabled={safeFacilityPage >= totalFacilityPages} onClick={() => setFacilityPage((page) => Math.min(totalFacilityPages, page + 1))}>Next</button>
+                </div>
+              </div>
+            </>
+          )}
+        </article>
 
-  
+        <aside className="manager-card manager-facility-quick-metrics">
+          <div className="manager-facility-section-heading">
+            <div>
+              <span>PORTFOLIO SNAPSHOT</span>
+              <h2>Quick Metrics</h2>
+              <p>At-a-glance facility information.</p>
+            </div>
+            <span className="manager-facility-heading-icon"><Activity size={17} /></span>
+          </div>
+          <div className="manager-facility-quick-stat">
+            <span>Registered Facilities</span>
+            <strong>{facilitiesLoading ? "…" : facilities.length.toLocaleString()}</strong>
+            <small>Facilities currently returned by the active-facility service.</small>
+          </div>
+          <div className="manager-facility-quick-stat">
+            <span>Combined Floor Area</span>
+            <strong>{facilitiesLoading ? "…" : `${totalArea.toLocaleString(undefined, { maximumFractionDigits: 1 })} m²`}</strong>
+            <small>Calculated from saved facility sizes.</small>
+          </div>
+          <div className="manager-facility-quick-stat">
+            <span>Most Common Type</span>
+            <strong>{mostCommonType?.name || "—"}</strong>
+            <small>{mostCommonType ? `${mostCommonType.value} facilities` : "No type data available"}</small>
+          </div>
+          <div className="manager-facility-quick-stat">
+            <span>Largest Facility</span>
+            <strong>{largestFacility?.name || "—"}</strong>
+            <small>{largestFacility?.area ? `${largestFacility.area.toLocaleString()} m²` : "No size data available"}</small>
+          </div>
+          <button
+            type="button"
+            className="manager-facility-quick-add"
+            onClick={() => {
+              setEditingFacility(null);
+              setNewFacility(EMPTY_FACILITY);
+              setModal("facility");
+            }}
+          ><Plus size={15} /> Add Another Facility</button>
+        </aside>
+      </section>
+
+      <p className="manager-footnote manager-facility-footnote">
+        Facility information and changes are saved through the existing Firebase Firestore facility service.
+      </p>
+    </div>
+  );
+};
+
+
+const renderRecords = () => {
+  const totalAll = RECORD_CATEGORIES.reduce(
+    (sum, category) => sum + Number(recordCounts[category.key] || 0),
+    0
+  );
+  const maxCategoryCount = Math.max(
+    1,
+    ...RECORD_CATEGORIES.map((category) => Number(recordCounts[category.key] || 0))
+  );
+  const categoryVisuals = {
+    "Energy Data Entry": { icon: Zap, tone: "energy" },
+    "Cost Data Entry": { icon: Coins, tone: "cost" },
+    "Operational Data Entry": { icon: Activity, tone: "operational" },
+    "Equipment Registration": { icon: Cog, tone: "equipment" },
+    "Environmental Data Entry": { icon: Leaf, tone: "environmental" },
+  };
+
+  return (
+    <div className="manager-records-page">
+      <PageHeading
+        eyebrow="DATA OVERSIGHT / ALL RECORDS"
+        title="All Records & Submitted Data"
+        description="View, filter and manage submitted records across all five EnergyLens data categories."
+        action={
+          <div className="manager-records-header-actions">
+            <label className="manager-records-search">
+              <Search size={16} />
+              <input
+                value={searchTerm}
+                onChange={(event) => setSearchTerm(event.target.value)}
+                placeholder="Search records..."
+                aria-label="Search loaded records"
+              />
+            </label>
+            <label className="manager-records-date-filter">
+              <CalendarDays size={15} />
+              <select
+                value={recordDateRange}
+                onChange={(event) => setRecordDateRange(event.target.value)}
+                aria-label="Filter loaded records by date"
+              >
+                <option value="30">Last 30 Days</option>
+                <option value="90">Last 90 Days</option>
+                <option value="365">Last 12 Months</option>
+                <option value="all">All Dates</option>
+              </select>
+            </label>
+            <button
+              type="button"
+              className="manager-records-action-button"
+              onClick={exportVisibleRecords}
+              title="Export the currently loaded and filtered page"
+              disabled={!filteredRecords.length}
+            >
+              <Download size={15} /> Export Data
+            </button>
+            <button
+              type="button"
+              className="manager-records-action-button manager-records-refresh"
+              onClick={refreshManagerRecords}
+              disabled={recordsLoading}
+            >
+              <RefreshCw size={15} className={recordsLoading ? "manager-spin" : ""} />
+              Refresh
+            </button>
+          </div>
+        }
+      />
+
+      <div className="manager-record-category-grid">
+        <button
+          type="button"
+          className={`manager-record-category-card manager-record-category-all ${recordCategory === "All" ? "selected" : ""}`}
+          onClick={() => changeRecordCategory("All")}
+        >
+          <span className="manager-record-card-icon"><Layers size={18} /></span>
+          <span className="manager-record-card-label">All Categories</span>
+          <strong>{totalAll.toLocaleString()}</strong>
+          <span className="manager-record-card-accent" aria-hidden="true"><i /><i /><i /><i /><i /></span>
+        </button>
+
+        {RECORD_CATEGORIES.map((category) => {
+          const count = Number(recordCounts[category.key] || 0);
+          const visual = categoryVisuals[category.key];
+          const Icon = visual.icon;
+          return (
+            <button
+              type="button"
+              key={category.key}
+              className={`manager-record-category-card ${visual.tone} ${recordCategory === category.key ? "selected" : ""}`}
+              onClick={() => changeRecordCategory(category.key)}
+            >
+              <span className="manager-record-card-icon"><Icon size={18} /></span>
+              <span className="manager-record-card-label">{category.label}</span>
+              <strong>{count.toLocaleString()}</strong>
+              <span className="manager-record-card-accent" aria-hidden="true"><i /><i /><i /><i /><i /></span>
+            </button>
+          );
+        })}
+      </div>
+
+      <div className="manager-records-content-grid">
+        <section className="manager-card manager-records-log-card">
+          <div className="manager-records-panel-heading">
+            <div>
+              <h2>Submitted Records Log</h2>
+              <p>Review and manage records from all five data categories.</p>
+            </div>
+            <span className="manager-records-loaded-pill">
+              {recordsLoading ? "Updating" : `${filteredRecords.length} visible`}
+            </span>
+          </div>
+
+          <div className="manager-record-tabs" role="tablist" aria-label="Record categories">
+            <button type="button" role="tab" aria-selected={recordCategory === "All"} className={recordCategory === "All" ? "active" : ""} onClick={() => changeRecordCategory("All")}>All Categories</button>
+            {RECORD_CATEGORIES.map((category) => (
+              <button
+                type="button"
+                role="tab"
+                aria-selected={recordCategory === category.key}
+                className={recordCategory === category.key ? "active" : ""}
+                key={category.key}
+                onClick={() => changeRecordCategory(category.key)}
+              >
+                {category.label.replace(" Records", "")}
+              </button>
+            ))}
+          </div>
+
+          <p className="manager-records-scope-note">
+            Search and date filters apply to the currently loaded page. Category totals are live Firestore counts.
+          </p>
+
+          {recordsLoading ? (
+            <p className="manager-footnote">Loading records from Firebase...</p>
+          ) : recordsError ? (
+            <div className="manager-error-message" role="alert">{recordsError}</div>
+          ) : filteredRecords.length > 0 ? (
+            <>
+              <div className="manager-table-wrap manager-records-table-wrap">
+                <table className="manager-table manager-records-table manager-records-table-redesign">
+                  <thead>
+                    <tr>
+                      <th>Category</th>
+                      <th>Facility / Equipment</th>
+                      <th>Record Date</th>
+                      <th>Submitted</th>
+                      <th>Record ID</th>
+                      <th>Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {filteredRecords.map((record, index) => (
+                      <tr key={`${record.category}-${record.id ?? index}`}>
+                        <td><span className="manager-category-tag">{getRecordCategoryLabel(record.category)}</span></td>
+                        <td><strong>{formatRecordValue(record.facility || record.facility_name || record.equipment_name || record.building_name)}</strong></td>
+                        <td>{formatRecordValue(record.record_date || record.billing_start || record.invoice_reference || record.equipment_id || record.meter_number)}</td>
+                        <td>{formatRecordValue(record.savedAt || record.createdAt || record.created_at)}</td>
+                        <td className="manager-record-id-cell">{record.id ?? "—"}</td>
+                        <td>
+                          <div className="manager-record-actions">
+                            <button type="button" className="manager-edit-button" onClick={() => openRecordEditor(record)}><Pencil size={14} /> Edit</button>
+                            <button type="button" className="manager-delete-button" onClick={() => setRecordToDelete(record)}><Trash2 size={14} /> Delete</button>
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+
+              <div className="manager-records-pagination">
+                <span>
+                  Showing {Math.max(0, cumulativeRecordsLoaded - allRecords.length + 1).toLocaleString()}–{cumulativeRecordsLoaded.toLocaleString()} of {totalRecordCount.toLocaleString()} records
+                </span>
+                <div>
+                  <button type="button" onClick={goToPreviousRecordPage} disabled={recordPage === 1 || recordsLoading}>‹</button>
+                  <span className="manager-records-page-number">{recordPage}</span>
+                  <button type="button" onClick={goToNextRecordPage} disabled={!hasNextPage || recordsLoading}>›</button>
+                </div>
+              </div>
+            </>
+          ) : (
+            <EmptyState
+              icon={Database}
+              title={totalRecordCount > 0 ? "No matching records on this page" : "No records available yet"}
+              description={totalRecordCount > 0 ? "Try another search or date range, or move to another page." : "Records submitted from the Staff workspace will appear here."}
+            />
+          )}
+        </section>
+
+        <aside className="manager-card manager-records-insights-card">
+          <div className="manager-records-panel-heading">
+            <div>
+              <h2>Quick Insights</h2>
+              <p>Live record distribution by category.</p>
+            </div>
+            <span className="manager-records-insights-icon"><BarChart3 size={18} /></span>
+          </div>
+
+          <h3 className="manager-records-insights-subtitle">Records by Category</h3>
+          <div className="manager-records-insight-bars">
+            {RECORD_CATEGORIES.map((category) => {
+              const count = Number(recordCounts[category.key] || 0);
+              const width = count ? Math.max(2, (count / maxCategoryCount) * 100) : 0;
+              return (
+                <div className="manager-records-insight-row" key={category.key}>
+                  <div className="manager-records-insight-label"><span>{category.label.replace(" Records", "")}</span><strong>{count.toLocaleString()}</strong></div>
+                  <div className="manager-records-insight-track"><span style={{ width: `${width}%` }} /></div>
+                </div>
+              );
+            })}
+          </div>
+
+          <div className="manager-records-health-card">
+            <span className="manager-records-health-icon"><CheckCircle2 size={19} /></span>
+            <div>
+              <strong>Firestore data connected</strong>
+              <p>{totalAll.toLocaleString()} records across five categories</p>
+              <small>{lastRecordsRefresh ? `Page refreshed ${lastRecordsRefresh.toLocaleTimeString()}` : "Waiting for first data refresh"}</small>
+            </div>
+          </div>
+          <p className="manager-records-health-note">Record validation status is not inferred from record counts.</p>
+        </aside>
+      </div>
+
+      <p className="manager-footnote manager-records-footnote">
+        Export Data downloads the currently loaded and filtered page. Use pagination to export additional pages. Search and date filtering are page-scoped to keep Firestore reads efficient.
+      </p>
+    </div>
+  );
+};
+
   const renderOCR = () => (
     <>
       <PageHeading eyebrow="DOCUMENT WORKFLOW" title="OCR Management" description="Monitor document uploads and extracted information submitted for review." />
@@ -1513,23 +2794,6 @@ const renderRecords = () => (
     </>
   );
 
-  const renderSettings = () => (
-    <>
-      <PageHeading eyebrow="APPLICATION ADMINISTRATION" title="System Configuration" description="Review the planned application configuration areas." />
-      <section className="manager-card manager-settings-card">
-        {[
-          ["User access", "Account creation, role assignment and account status are planned for Firebase Authentication."],
-          ["Database", "EnergyLens facility information and user profiles are connected to Firebase Firestore."],
-          ["Document processing", "OCR processing requires a configured backend or document-processing service."],
-          ["Notifications", "In-app notifications and email alerts are not configured."],
-        ].map(([title, description]) => (
-          <div className="manager-setting-row" key={title}><span className="manager-setting-icon"><Settings size={19} /></span><div><strong>{title}</strong><p>{description}</p></div><span className="manager-status-pill inactive">Pending</span></div>
-        ))}
-      </section>
-    </>
-  );
-
-
   const renderProfile = () => (
     <ProfilePage
       user={currentUser}
@@ -1545,14 +2809,24 @@ const renderRecords = () => (
     "Facility Management": renderFacilities,
     "All Records": renderRecords,
     "OCR Management": renderOCR,
-    "System Configuration": renderSettings,
     "My Profile": renderProfile,
   };
 
   return (
     <div className="manager-shell">
       <aside className="manager-sidebar">
-        <div className="manager-brand"><span><Gauge size={25} /></span><strong>EnergyLens</strong></div>
+        <div className="manager-brand">
+  <img
+    src={mrLogo}
+    alt="MORUX Logo"
+    className="manager-brand-logo"
+  />
+
+  <div className="manager-brand-text">
+    <strong>MORUX</strong>
+    <span>ENERGYLENS DASHBOARD</span>
+  </div>
+</div>
         <div className="manager-sidebar-label">ADMINISTRATION</div>
         <nav className="manager-nav">
           {NAV_ITEMS.map((item) => {
