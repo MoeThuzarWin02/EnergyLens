@@ -3870,3 +3870,85 @@
     justify-content: flex-start;
   }
 }
+
+/* ==========================================
+   FACILITY MANAGEMENT — RESPONSIVE FIX
+   Scoped exclusively to Facility Management
+========================================== */
+
+@media (max-width: 1050px) {
+  .manager-facility-bottom-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .manager-facility-directory-heading {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .manager-facility-directory-actions {
+    width: 100%;
+    justify-content: flex-start;
+    flex-wrap: wrap;
+  }
+
+  .manager-facility-directory-actions .manager-facility-search {
+    flex: 1 1 210px;
+    min-width: 180px;
+    width: auto;
+  }
+}
+
+@media (max-width: 600px) {
+  .manager-facility-directory-actions {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 9px;
+  }
+
+  .manager-facility-directory-actions .manager-facility-search {
+    grid-column: 1 / -1;
+    width: 100%;
+    min-width: 0;
+  }
+
+  .manager-facility-directory-actions select {
+    width: 100%;
+    min-width: 0;
+  }
+
+  .manager-facility-directory-actions .manager-secondary-button {
+    width: 100%;
+  }
+}
+
+/* =====================================
+   FIXED MANAGER HEADER + INDEPENDENT SCROLL
+===================================== */
+
+/* Dashboard content area */
+.manager-main {
+  height: 100vh;
+  min-height: 0;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+/* Keep the top navigation visible */
+.manager-topbar {
+  position: sticky;
+  top: 0;
+  z-index: 1000;
+  flex-shrink: 0;
+  background: #ffffff;
+}
+
+/* Only dashboard page content scrolls */
+.manager-content {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  overscroll-behavior: contain;
+}

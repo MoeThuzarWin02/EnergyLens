@@ -274,6 +274,32 @@ const [selectedAnalyticsYear, setSelectedAnalyticsYear] =
   const [recordCursorHistory, setRecordCursorHistory] = useState([{}]);
   const [hasNextPage, setHasNextPage] = useState(false);
 
+
+// Current signed-in user's actual profile information
+const currentDisplayName =
+  currentUser?.displayName ||
+  currentUser?.name ||
+  currentUser?.fullName ||
+  currentUser?.email?.split("@")[0] ||
+  "User";
+
+const currentRole = String(
+  currentUser?.role || "staff"
+).trim();
+
+const currentRoleLabel =
+  currentRole.charAt(0).toUpperCase() +
+  currentRole.slice(1).toLowerCase();
+
+const currentAvatar = currentDisplayName
+  .split(/\s+/)
+  .filter(Boolean)
+  .slice(0, 2)
+  .map((part) => part[0])
+  .join("")
+  .toUpperCase();
+
+
   // Load all user profiles from Firestore, including inactive accounts.
   useEffect(() => {
     let cancelled = false;
@@ -2835,7 +2861,13 @@ const renderRecords = () => {
           })}
         </nav>
         <div className="manager-sidebar-bottom">
-          <div className="manager-admin-mini"><span className="manager-avatar">M</span><div><strong>Manager</strong><small>Administrator</small></div></div>
+          <div className="manager-admin-mini">
+  <span className="manager-avatar">{currentAvatar}</span>
+  <div>
+    <strong>{currentDisplayName}</strong>
+    <small>{currentRoleLabel}</small>
+  </div>
+</div>
           <button type="button" className="manager-logout-button" onClick={onLogout}><LogOut size={18} /> Log out</button>
         </div>
       </aside>
@@ -2847,21 +2879,21 @@ const renderRecords = () => {
             <button type="button" className="manager-icon-button" aria-label="Notifications" onClick={() => showNotice("No new notifications in this preview.")}><Bell size={19} /></button>
             <div className="manager-profile-wrap">
               <button
-                type="button"
-                className="manager-profile"
-                aria-haspopup="menu"
-                aria-expanded={isProfileMenuOpen}
-                onClick={() => setIsProfileMenuOpen((open) => !open)}
-              >
-                <span className="manager-avatar">M</span>
+  type="button"
+  className="manager-profile"
+  aria-haspopup="menu"
+  aria-expanded={isProfileMenuOpen}
+  onClick={() => setIsProfileMenuOpen((open) => !open)}
+>
+  <span className="manager-avatar">{currentAvatar}</span>
 
-                <span>
-                  <strong>Manager</strong>
-                  <small>Administrator</small>
-                </span>
+  <span>
+    <strong>{currentDisplayName}</strong>
+    <small>{currentRoleLabel}</small>
+  </span>
 
-                <ChevronDown size={16} />
-              </button>
+  <ChevronDown size={16} />
+</button>
 
               {isProfileMenuOpen && (
                 <div className="manager-profile-menu" role="menu">
