@@ -940,8 +940,11 @@ useEffect(() => {
     try {
       setEpiLoading(true);
       setEpiError("");
+    
 
       const result = await calculateEPI();
+
+      console.log("EPI CALCULATION RESULTS:", result);
 
       if (isMounted) {
         setEpiData(result);
@@ -1826,6 +1829,36 @@ const renderPCA = () => (
   // TOPSIS ANALYSIS
   // -------------------------------------
 
+const getFacilityLabel = (facilityId) => {
+  const rankings = topsisData?.rankings ?? [];
+
+  const facility = rankings.find(
+    (item) =>
+      String(item.facilityId) === String(facilityId)
+  );
+
+  const name =
+    facility?.facilityName ||
+    facility?.name;
+
+  return name
+    ? `${name} (${facilityId})`
+    : facilityId;
+};
+
+console.table(
+  (topsisData?.rankings ?? []).map((item) => ({
+    facilityId: item.facilityId,
+    facilityName: item.facilityName,
+    rci: item.rci,
+    isZero: Number(item.rci) === 0,
+    isMissing:
+      item.rci === null ||
+      item.rci === undefined ||
+      item.rci === ""
+  }))
+);
+
   const renderTOPSIS = () => (
   <>
     <AnalystPageHeading
@@ -1973,8 +2006,12 @@ const renderPCA = () => (
   </Pie>
 
   <Tooltip
-    formatter={(value) => `${Number(value).toFixed(2)}%`}
-  />
+  formatter={(value) => {
+    const score = Number(value);
+    return Number.isFinite(score) ? score.toFixed(4) : "No score";
+  }}
+  labelFormatter={getFacilityLabel}
+/>
 
   <Legend
     verticalAlign="bottom"
@@ -2025,29 +2062,48 @@ const renderPCA = () => (
         margin={{ left: 15, right: 25 }}
       >
         <defs>
-          <linearGradient id="rciBarGradient" x1="0" y1="0" x2="1" y2="0">
+          <linearGradient
+            id="rciBarGradient"
+            x1="0"
+            y1="0"
+            x2="1"
+            y2="0"
+          >
             <stop offset="0%" stopColor="#032654" />
             <stop offset="100%" stopColor="#3b9cf1" />
           </linearGradient>
         </defs>
 
-        <CartesianGrid strokeDasharray="3 3" horizontal={false} />
-        <XAxis type="number" domain={[0, 1]} />
+        <CartesianGrid
+          strokeDasharray="3 3"
+          horizontal={false}
+        />
+
+        <XAxis
+          type="number"
+          domain={[0, 1]}
+        />
+
         <YAxis
           type="category"
           dataKey="facilityId"
-          width={75}
-        />
-        <Tooltip
-          formatter={(value) => Number(value).toFixed(4)}
+          width={180}
+          tickFormatter={getFacilityLabel}
+          interval={0}
+          tick={{ fontSize: 12 }}
         />
 
-<Bar
-  dataKey="rci"
-  name="TOPSIS RCI"
-  fill="url(#rciBarGradient)"
-  radius={[0, 6, 6, 0]}
-/>
+        <Tooltip
+          formatter={(value) => Number(value).toFixed(4)}
+          labelFormatter={getFacilityLabel}
+        />
+
+        <Bar
+          dataKey="rci"
+          name="TOPSIS RCI"
+          fill="url(#rciBarGradient)"
+          radius={[0, 6, 6, 0]}
+        />
 
       </BarChart>
     </ResponsiveContainer>
@@ -2089,6 +2145,8 @@ const renderPCA = () => (
       epiData?.period?.start && epiData?.period?.end
         ? `${epiData.period.start} to ${epiData.period.end}`
         : "Not available";
+    const sortedRatingGuide = [...(epiData?.ratingGuide || [])]
+  .sort((a, b) => b.minimum - a.minimum);
 
     return (
       <>
@@ -2112,6 +2170,7 @@ const renderPCA = () => (
           <>
 
             <div className="analyst-stats-grid">
+              
               <AnalystStatCard
                 icon={Gauge}
                 value={
@@ -2161,6 +2220,45 @@ const renderPCA = () => (
               </AnalystPanel>
             ) : (
               <>
+
+              <AnalystPanel
+  title="EPI Rating Classification"
+  subtitle="EPI score ranges used to evaluate facility energy performance."
+>
+  <div className="analyst-table-wrap">
+    <table className="analyst-table">
+      <thead>
+        <tr>
+          <th>Rating</th>
+          <th>EPI Score Range</th>
+          <th>Description</th>
+        </tr>
+      </thead>
+
+      <tbody>
+        {sortedRatingGuide.map((item, index) => {
+          const upperLimit = sortedRatingGuide[index - 1]?.minimum;
+
+          const range = upperLimit === undefined
+            ? `≥ ${item.minimum}`
+            : `${item.minimum} to < ${upperLimit}`;
+
+          return (
+            <tr key={item.rating}>
+              <td>
+                <RatingBadge rating={item.rating} />
+              </td>
+              <td>
+                <strong>{range}</strong>
+              </td>
+              <td>{item.description}</td>
+            </tr>
+          );
+        })}
+      </tbody>
+    </table>
+  </div>
+</AnalystPanel>
                 <AnalystPanel
                   title="Facility EPI Score Comparison"
                   subtitle="Higher scores indicate better performance relative to the selected building benchmark."
