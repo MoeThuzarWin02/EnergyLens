@@ -1,6 +1,7 @@
 
 import { useMemo, useState } from "react";
 import ProfilePage from "./components/ProfilePage";
+import ThemeToggle from "./components/ThemeToggle";
 import {
   Activity,
   Building2,
@@ -1200,6 +1201,7 @@ export default function StakeholderDashboard({
               <ShieldCheck size={17} />
               Read-only Access
             </span>
+            <ThemeToggle user={user} />
 
             <div style={{ position: "relative" }}>
               <button

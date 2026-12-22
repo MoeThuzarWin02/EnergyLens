@@ -1,16 +1,15 @@
 export const COLLECTIONS = Object.freeze({
   USERS: "users",
-
   FACILITIES: "facilities",
   EQUIPMENT: "equipment",
-
   ENERGY_DATA: "energy_data",
   EQUIPMENT_ENERGY_DATA: "equipment_energy_data",
   COST_DATA: "cost_data",
   TARIFF_DATA: "tariff_data",
   ENVIRONMENTAL_DATA: "environmental_data",
   OPERATIONAL_DATA: "operational_data",
-
+  // Backwards-compatible alias used by older service code.
+  OPERATIONAL_RECORDS: "operational_data",
   ENERGY_PREDICTION: "energy_prediction",
   ENERGY_ANOMALY: "energy_anomaly",
   FEATURES_IMPORTANCE: "features_importance",
@@ -20,7 +19,6 @@ export const COLLECTIONS = Object.freeze({
   EQUIPMENT_ANALYSIS: "equipment_analysis",
   CORRELATION_RESULT: "correlation_result",
   CONSUMPTION_STATISTICS: "consumption_statistics",
-
   OCR_DOCUMENTS: "ocrDocuments",
   AUDIT_LOGS: "auditLogs",
 });

@@ -1,4 +1,4 @@
-
+.\backend\.venv\Scripts\python.exe .\backend\test_ocr.py
 const FIELD_PATTERNS = {
   consumption: [
     /(?:total\s+)?(?:energy\s+)?consumption\s*[:-]?\s*([\d,]+(?:\.\d+)?)\s*kwh/i,

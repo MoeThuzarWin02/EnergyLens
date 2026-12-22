@@ -2,8 +2,7 @@
 
 import os
 
-os.environ["ARGOS_CHUNK_TYPE"] = "MINISBD"
-
+os.environ["ARGOS_CHUNK_TYPE"] = "DEFAULT"
 import re
 
 

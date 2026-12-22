@@ -273,3 +273,82 @@ export async function deleteEnergyRecord(
 
   return true;
 }
+
+
+// Create a manual Energy Data Entry record
+export async function createManualEnergyRecord(data, currentUser) {
+  if (!canCreate(currentUser?.role) || !currentUser?.uid) {
+    throw new Error(
+      "Only authenticated Managers and Staff can create energy records."
+    );
+  }
+
+  if (!data.facility_id) {
+    throw new Error("Please select a valid facility.");
+  }
+
+  if (!data.record_date) {
+    throw new Error("Record date is required.");
+  }
+
+  const consumption = Number(data.consumption);
+
+  if (!Number.isFinite(consumption) || consumption <= 0) {
+    throw new Error("Consumption must be greater than zero.");
+  }
+
+  const demand =
+    data.demand === "" || data.demand == null
+      ? null
+      : Number(data.demand);
+
+  if (demand !== null && (!Number.isFinite(demand) || demand < 0)) {
+    throw new Error("Maximum demand must be a valid non-negative number.");
+  }
+
+  await validateFacilityReference(data.facility_id);
+
+  const recordRef = doc(energyRef);
+
+  const recordDate = convertRecordDate(data.record_date);
+
+  const record = {
+    energy_id: recordRef.id,
+    record_type: "manual_entry",
+    facility_id: data.facility_id,
+    record_date: recordDate,
+
+    meter_number: data.meter_number || "",
+    energy_source: data.energy_source || "",
+    meter_type: data.meter_type || "",
+
+    electricity_consumption_kwh: consumption,
+    consumption_unit: data.consumption_unit || "kWh",
+
+    peak_consumption: data.peak_consumption === ""
+      ? null
+      : Number(data.peak_consumption),
+
+    off_peak_consumption: data.off_peak_consumption === ""
+      ? null
+      : Number(data.off_peak_consumption),
+
+    peak_demand_kw: demand,
+    demand_unit: data.demand_unit || "kW",
+
+    remarks: data.remarks || "",
+
+    source: "manual_entry",
+    created_by: currentUser.uid,
+    created_at: serverTimestamp(),
+    updated_by: currentUser.uid,
+    updated_at: serverTimestamp(),
+  };
+
+  await setDoc(recordRef, record);
+
+  return {
+    success: true,
+    energy_id: recordRef.id,
+  };
+}

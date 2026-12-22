@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import ProfilePage from "./components/ProfilePage";
+import ThemeToggle from "./components/ThemeToggle";
 import mrLogo from "./assets/mr.logo.png";
 import {
   createManagedUser,
@@ -82,7 +83,6 @@ import {
   getRolePermissions,
   saveRolePermissions,
 } from "./services/rolePermissionService";
-
 const EMPTY_RECORDS = {};
 
 const EMPTY_FACILITY = {
@@ -2877,6 +2877,8 @@ const renderRecords = () => {
           <div><span className="manager-topbar-label">ENERGYLENS / ADMIN</span><strong>{activePage}</strong></div>
           <div className="manager-topbar-actions">
             <button type="button" className="manager-icon-button" aria-label="Notifications" onClick={() => showNotice("No new notifications in this preview.")}><Bell size={19} /></button>
+            <ThemeToggle user={currentUser} />
+
             <div className="manager-profile-wrap">
               <button
   type="button"

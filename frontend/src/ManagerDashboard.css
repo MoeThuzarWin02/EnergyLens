@@ -3952,3 +3952,10 @@
   overflow-x: hidden;
   overscroll-behavior: contain;
 }
+
+.manager-topbar-actions {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: nowrap;
+}

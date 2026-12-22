@@ -49,3 +49,30 @@ button {
   background: #c9ddff;
   color: #173d73;
 }
+
+
+:root {
+  color-scheme: light;
+
+  --el-bg: #f3f6fc;
+  --el-surface: #ffffff;
+  --el-surface-secondary: #f7f9fd;
+  --el-text: #172d56;
+  --el-muted: #718096;
+  --el-border: #e1e8f2;
+  --el-primary: #3475d1;
+  --el-sidebar: #142d59;
+}
+
+:root[data-energylens-theme="dark"] {
+  color-scheme: dark;
+
+  --el-bg: #101827;
+  --el-surface: #1b2739;
+  --el-surface-secondary: #243247;
+  --el-text: #edf3ff;
+  --el-muted: #a7b5ca;
+  --el-border: #34445c;
+  --el-primary: #6ba5ff;
+  --el-sidebar: #0b1425;
+}

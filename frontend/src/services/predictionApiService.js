@@ -17,8 +17,7 @@ async function getAuthHeaders() {
     throw new Error("Please sign in before loading predictions.");
   }
 
-  const token = await user.getIdToken();
-
+  const token = await user.getIdToken(true);
   return {
     Authorization: `Bearer ${token}`,
     "Content-Type": "application/json",

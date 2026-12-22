@@ -1,0 +1,125 @@
+/* EnergyLens shared theme foundation.
+   Import this stylesheet once from each dashboard entry component. */
+
+:root {
+  color-scheme: light;
+  --el-canvas: #f4f7fb;
+  --el-surface: #ffffff;
+  --el-surface-raised: #ffffff;
+  --el-text: #172b4d;
+  --el-muted: #718096;
+  --el-border: #e5ebf2;
+  --el-accent: #397eb8;
+  --el-accent-hover: #286a9f;
+  --el-shadow: 0 8px 24px rgba(26, 48, 78, 0.06);
+}
+
+:root[data-energylens-theme="dark"] {
+  color-scheme: dark;
+  --el-canvas: #101a2a;
+  --el-surface: #17263a;
+  --el-surface-raised: #1d3049;
+  --el-text: #edf4ff;
+  --el-muted: #a7b7cc;
+  --el-border: #30445e;
+  --el-accent: #70b7f0;
+  --el-accent-hover: #93caff;
+  --el-shadow: 0 8px 24px rgba(0, 0, 0, 0.22);
+}
+
+.energylens-theme-toggle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 38px;
+  padding: 8px 12px;
+  border: 1px solid var(--el-border);
+  border-radius: 10px;
+  background: var(--el-surface);
+  color: var(--el-text);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: background .18s ease, border-color .18s ease, color .18s ease;
+}
+.energylens-theme-toggle:hover {
+  border-color: var(--el-accent);
+}
+.energylens-theme-toggle:disabled {
+  cursor: wait;
+  opacity: .7;
+}
+
+/* Theme-aware shell surfaces. Dashboard-specific CSS can be migrated
+   gradually to these tokens without changing analytics or workflows. */
+:root[data-energylens-theme="dark"] .analyst-layout,
+:root[data-energylens-theme="dark"] .manager-shell,
+:root[data-energylens-theme="dark"] .stakeholder-layout,
+:root[data-energylens-theme="dark"] .app-shell {
+  background: var(--el-canvas) !important;
+  color: var(--el-text);
+}
+
+:root[data-energylens-theme="dark"] .analyst-main,
+:root[data-energylens-theme="dark"] .manager-main,
+:root[data-energylens-theme="dark"] .stakeholder-main,
+:root[data-energylens-theme="dark"] .main-content {
+  background: var(--el-canvas) !important;
+  color: var(--el-text);
+}
+
+:root[data-energylens-theme="dark"] .analyst-topbar,
+:root[data-energylens-theme="dark"] .manager-topbar,
+:root[data-energylens-theme="dark"] .stakeholder-topbar,
+:root[data-energylens-theme="dark"] .top-header,
+:root[data-energylens-theme="dark"] .analyst-profile-menu,
+:root[data-energylens-theme="dark"] .manager-profile-menu,
+:root[data-energylens-theme="dark"] .stakeholder-profile-menu {
+  background: var(--el-surface) !important;
+  color: var(--el-text) !important;
+  border-color: var(--el-border) !important;
+}
+
+:root[data-energylens-theme="dark"] .analyst-layout [class*="card"],
+:root[data-energylens-theme="dark"] .manager-shell [class*="card"],
+:root[data-energylens-theme="dark"] .stakeholder-layout [class*="card"],
+:root[data-energylens-theme="dark"] .app-shell [class*="card"],
+:root[data-energylens-theme="dark"] .analyst-layout table,
+:root[data-energylens-theme="dark"] .manager-shell table,
+:root[data-energylens-theme="dark"] .stakeholder-layout table {
+  background-color: var(--el-surface) !important;
+  color: var(--el-text);
+  border-color: var(--el-border) !important;
+}
+
+:root[data-energylens-theme="dark"] .analyst-layout h1,
+:root[data-energylens-theme="dark"] .analyst-layout h2,
+:root[data-energylens-theme="dark"] .analyst-layout h3,
+:root[data-energylens-theme="dark"] .manager-shell h1,
+:root[data-energylens-theme="dark"] .manager-shell h2,
+:root[data-energylens-theme="dark"] .manager-shell h3,
+:root[data-energylens-theme="dark"] .stakeholder-layout h1,
+:root[data-energylens-theme="dark"] .stakeholder-layout h2,
+:root[data-energylens-theme="dark"] .stakeholder-layout h3,
+:root[data-energylens-theme="dark"] .app-shell h1,
+:root[data-energylens-theme="dark"] .app-shell h2,
+:root[data-energylens-theme="dark"] .app-shell h3 {
+  color: var(--el-text);
+}
+
+:root[data-energylens-theme="dark"] .analyst-layout p,
+:root[data-energylens-theme="dark"] .manager-shell p,
+:root[data-energylens-theme="dark"] .stakeholder-layout p,
+:root[data-energylens-theme="dark"] .app-shell p {
+  color: var(--el-muted);
+}
+
+:root[data-energylens-theme="dark"] input,
+:root[data-energylens-theme="dark"] select,
+:root[data-energylens-theme="dark"] textarea {
+  background: var(--el-surface-raised);
+  color: var(--el-text);
+  border-color: var(--el-border);
+}
