@@ -188,6 +188,55 @@ service cloud.firestore {
       allow delete: if isManager();
     }
 
+        // ==========================================
+    // OPERATIONAL DATA
+    // ==========================================
+
+    match /operational_data/{recordId} {
+      // Managers and Analysts can access all records.
+      // Staff and Stakeholders can access assigned facilities.
+      allow get, list: if canReadFacilityData(resource.data.facility_id);
+
+      // Managers can maintain existing records.
+      allow update, delete: if isManager();
+    }
+
+    // ==========================================
+    // EQUIPMENT
+    // ==========================================
+
+    match /equipment/{equipmentId} {
+      allow get, list: if canReadFacilityData(resource.data.facility_id);
+
+      allow update, delete: if isManager();
+    }
+
+    // ==========================================
+    // ENVIRONMENTAL DATA
+    // ==========================================
+
+    match /environmental_data/{recordId} {
+      allow get, list: if canReadFacilityData(resource.data.facility_id);
+
+      allow update, delete: if isManager();
+    }
+
+    // ==========================================
+// CONSUMPTION STATISTICS
+// ==========================================
+
+match /consumption_statistics/{statisticsId} {
+
+  // Managers and Analysts can view all statistics.
+  // Staff and Stakeholders can view assigned facilities.
+  allow get, list: if canReadFacilityData(
+    resource.data.facility_id
+  );
+
+  // Only Managers can modify statistics.
+  allow create, update, delete: if isManager();
+}
+
     // ==========================================
     // OCR DOCUMENTS COLLECTION
     // ==========================================
@@ -294,6 +343,32 @@ service cloud.firestore {
       // Audit logs cannot be modified or deleted.
       allow update, delete: if false;
     }
+
+
+    // ==========================================
+    // ROLE PERMISSIONS DISPLAY CONFIGURATION
+    // ==========================================
+
+    match /rolePermissions/{roleId} {
+
+      // Active users can view role descriptions.
+      allow get, list: if isActiveUser();
+
+      // Only active Managers can edit role descriptions.
+      allow create, update: if isManager()
+        && roleId in [
+          'manager',
+          'analyst',
+          'staff',
+          'stakeholder'
+        ]
+        && request.resource.data.role is string
+        && request.resource.data.description is string
+        && request.resource.data.permissions is list;
+
+      allow delete: if isManager();
+    }
+
 
     // ==========================================
     // DEFAULT DENY

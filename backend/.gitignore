@@ -17,6 +17,8 @@ __pycache__/
 serviceAccountKey.json
 firebase-service-account.json
 *-firebase-adminsdk-*.json
+**/firebase-service-account.json
+**/firebase-service-account.json.json
 *service-account*.json
 
 # Private keys
@@ -33,3 +35,13 @@ firebase-service-account.json
 # OS files
 .DS_Store
 Thumbs.db
+
+# Local uploads and generated files
+uploads/
+storage/
+*.log
+
+# Local backup files
+*.backup
+*.auth-backup
+*.cache-backup

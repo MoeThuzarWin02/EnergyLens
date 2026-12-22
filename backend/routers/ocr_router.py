@@ -1,6 +1,8 @@
 ﻿import uuid
 from io import BytesIO
 from pathlib import Path
+import logging
+logger = logging.getLogger(__name__)
 
 import pymupdf
 from PIL import Image, UnidentifiedImageError
@@ -209,12 +211,14 @@ def extract_ocr_document(
         )
 
     except Exception:
+        logger.exception(
+            "OCR document processing failed for file: %s",
+            filename
+        )
+
         raise HTTPException(
             status_code=422,
-            detail=(
-                "Document processing failed. "
-                "Check OCR engine and translation."
-            )
+            detail="Document processing failed. Check backend terminal logs."
         )
 
     original_text = result["original_text"]
@@ -316,11 +320,18 @@ def upload_ocr_document(
             detail=str(error)
         )
 
+    
     except Exception:
+        logger.exception(
+            "OCR UPLOAD processing failed for file: %s",
+            filename
+        )
+
         raise HTTPException(
             status_code=422,
-            detail="Document processing failed. Check OCR engine and translation."
+            detail="Document upload processing failed. Check backend terminal logs."
         )
+
 
     original_text = result["original_text"]
     translated_text = result["translated_text"]

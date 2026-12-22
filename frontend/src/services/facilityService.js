@@ -1,4 +1,3 @@
-
 import {
   collection,
   doc,
@@ -14,9 +13,10 @@ import { COLLECTIONS } from "../constants/collections";
 
 const facilitiesRef = collection(db, COLLECTIONS.FACILITIES);
 
-
 // ==========================================
 // VALIDATE FACILITY INFORMATION
+// Location is optional because imported dataset
+// facilities may not include geographic metadata.
 // ==========================================
 
 function validateFacility(data) {
@@ -28,10 +28,6 @@ function validateFacility(data) {
     throw new Error("Facility type is required.");
   }
 
-  if (!data.location?.trim()) {
-    throw new Error("Facility location is required.");
-  }
-
   if (
     !Number.isFinite(Number(data.facilitySize)) ||
     Number(data.facilitySize) <= 0
@@ -40,13 +36,19 @@ function validateFacility(data) {
   }
 }
 
-
 // ==========================================
 // NORMALIZE FACILITY DATA
+// Supports both application camelCase fields
+// and imported dataset snake_case fields.
 // ==========================================
 
 function normalizeFacility(snapshot) {
   const data = snapshot.data();
+
+  const rawLocation =
+    data.location ??
+    data.address ??
+    "";
 
   return {
     ...data,
@@ -54,26 +56,34 @@ function normalizeFacility(snapshot) {
 
     facilityName:
       data.facilityName ||
+      data.facility_name ||
       data.name ||
       "Unnamed Facility",
 
     facilityType:
       data.facilityType ||
+      data.facility_type ||
       data.type ||
       "Other",
 
     location:
-      data.location || "",
+      typeof rawLocation === "string"
+        ? rawLocation.trim()
+        : "",
 
-    facilitySize:
-      Number(data.facilitySize || data.size || 0),
+    facilitySize: Number(
+      data.facilitySize ??
+      data.facility_size ??
+      data.floor_area_m2 ??
+      data.size ??
+      0
+    ),
 
-    // Legacy facilities without an active field
-    // remain available unless explicitly archived.
+    // Legacy records without an active field remain active
+    // unless explicitly archived.
     active: data.active !== false,
   };
 }
-
 
 // ==========================================
 // GET ALL ACTIVE FACILITIES
@@ -82,34 +92,21 @@ function normalizeFacility(snapshot) {
 
 export async function getAllFacilities() {
   try {
-    // Retrieve the complete facility collection.
-    // Avoid filtering on active in Firestore because
-    // older facility documents may not contain that field.
-
     const snapshot = await getDocs(facilitiesRef);
 
-    const facilities = snapshot.docs
+    return snapshot.docs
       .map(normalizeFacility)
-
-      // Exclude explicitly archived facilities.
       .filter((facility) => facility.active === true)
-
-      // Sort locally to avoid unnecessary Firestore indexes.
       .sort((a, b) =>
         a.facilityName.localeCompare(b.facilityName)
       );
-
-    return facilities;
-
   } catch (error) {
     console.error("Get all facilities error:", error);
-
     throw new Error(
       error.message || "Unable to load facilities."
     );
   }
 }
-
 
 // ==========================================
 // GET FACILITIES ASSIGNED TO A USER
@@ -130,31 +127,24 @@ export async function getUserFacilities(facilityIds = []) {
       ),
     ];
 
-    if (uniqueIds.length === 0) {
-      return [];
-    }
+    if (uniqueIds.length === 0) return [];
 
     const results = await Promise.all(
       uniqueIds.map((id) => getFacilityById(id))
     );
 
     return results
-      .filter(
-        (facility) => facility && facility.active === true
-      )
+      .filter((facility) => facility && facility.active === true)
       .sort((a, b) =>
         a.facilityName.localeCompare(b.facilityName)
       );
-
   } catch (error) {
     console.error("Get user facilities error:", error);
-
     throw new Error(
       error.message || "Unable to load assigned facilities."
     );
   }
 }
-
 
 // ==========================================
 // GET FACILITY BY ID
@@ -173,13 +163,10 @@ export async function getFacilityById(facilityId) {
 
   const snapshot = await getDoc(facilityRef);
 
-  if (!snapshot.exists()) {
-    return null;
-  }
+  if (!snapshot.exists()) return null;
 
   return normalizeFacility(snapshot);
 }
-
 
 // ==========================================
 // CREATE FACILITY
@@ -190,9 +177,7 @@ export async function createFacility(data, currentUser) {
   if (
     String(currentUser?.role || "").toLowerCase() !== "manager"
   ) {
-    throw new Error(
-      "Only Managers can create facilities."
-    );
+    throw new Error("Only Managers can create facilities.");
   }
 
   validateFacility(data);
@@ -201,23 +186,17 @@ export async function createFacility(data, currentUser) {
     facilityName: data.facilityName.trim(),
     facilitySize: Number(data.facilitySize),
     facilityType: data.facilityType.trim(),
-    location: data.location.trim(),
+    location: (data.location || "").trim(),
 
     active: true,
-
     createdBy: currentUser.uid,
     createdAt: serverTimestamp(),
     updatedAt: serverTimestamp(),
   };
 
-  const result = await addDoc(
-    facilitiesRef,
-    facilityData
-  );
-
+  const result = await addDoc(facilitiesRef, facilityData);
   return result.id;
 }
-
 
 // ==========================================
 // UPDATE FACILITY
@@ -232,9 +211,7 @@ export async function updateFacility(
   if (
     String(currentUser?.role || "").toLowerCase() !== "manager"
   ) {
-    throw new Error(
-      "Only Managers can update facilities."
-    );
+    throw new Error("Only Managers can update facilities.");
   }
 
   if (!facilityId) {
@@ -253,13 +230,12 @@ export async function updateFacility(
     facilityName: data.facilityName.trim(),
     facilitySize: Number(data.facilitySize),
     facilityType: data.facilityType.trim(),
-    location: data.location.trim(),
+    location: (data.location || "").trim(),
     updatedAt: serverTimestamp(),
   });
 
   return true;
 }
-
 
 // ==========================================
 // ARCHIVE FACILITY
@@ -273,9 +249,7 @@ export async function archiveFacility(
   if (
     String(currentUser?.role || "").toLowerCase() !== "manager"
   ) {
-    throw new Error(
-      "Only Managers can archive facilities."
-    );
+    throw new Error("Only Managers can archive facilities.");
   }
 
   if (!facilityId) {
@@ -297,7 +271,6 @@ export async function archiveFacility(
   return true;
 }
 
-
 // ==========================================
 // GET ENERGYLENS SYNTHETIC FACILITIES
 // Active testing facilities only
@@ -312,19 +285,16 @@ export async function getEnergyLensFacilities() {
       .filter(
         (facility) =>
           facility.active === true &&
-          facility.dataOrigin ===
-            "ENERGYLENS_SYNTHETIC_MASTER"
+          (
+            facility.dataOrigin === "ENERGYLENS_SYNTHETIC_MASTER" ||
+            facility.data_origin === "ENERGYLENS_SYNTHETIC_MASTER"
+          )
       )
       .sort((a, b) =>
         a.facilityName.localeCompare(b.facilityName)
       );
-
   } catch (error) {
-    console.error(
-      "Get EnergyLens facilities error:",
-      error
-    );
-
+    console.error("Get EnergyLens facilities error:", error);
     throw error;
   }
 }
