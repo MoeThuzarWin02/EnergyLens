@@ -1,4 +1,4 @@
-﻿import { useCallback, useEffect, useRef, useState } from "react";
+﻿import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import ProfilePage from "./components/ProfilePage";
 import {
   loginUser,
@@ -6,16 +6,30 @@ import {
   resetUserPassword,
   observeAuthState,
 } from "./services/authService";
-
+import "./styles/theme.css";
+import ThemeToggle from "./components/ThemeToggle";
+import { createManualEnergyRecord, updateEnergyRecord, getEnergyRecords } from "./services/energyService";
+import { createCostRecord, updateCostRecord, getCostRecords } from "./services/costService";
+import {
+  createOperationalRecord,
+  updateOperationalRecord,
+  getOperationalRecords,
+} from "./services/operationalService";
+import { createEnvironmentalRecord, updateEnvironmentalRecord, getEnvironmentalRecords } from "./services/environmentalService";
+import {
+  createEquipment,
+  updateEquipment,
+  getEquipmentByFacility,
+} from "./services/equipmentService";
 import { getCurrentUserProfile } from "./services/userService";
-
 // Facility management
 import {
   getAllFacilities,
   getUserFacilities,
 } from "./services/facilityService";
 import {
-  createMonthlyBillRecords
+  createMonthlyBillRecords,
+  saveMonthlyBillDraft
 } from "./services/monthlyBillService";
 // FastAPI OCR connection
 import {
@@ -81,6 +95,10 @@ import {
   X,
 
   Building2,
+  Search,
+  Plus,
+  Download,
+  Pencil,
 
 } from "lucide-react";
 
@@ -96,7 +114,8 @@ const navigationItems = [
 
   { label: "Home", icon: House },
 
-  { label: "Settings", icon: Settings },
+  { label: "Document Extraction", icon: ScanLine },
+  { label: "Data Records", icon: Database },
 
   { label: "Reports", icon: FileText },
 
@@ -200,22 +219,19 @@ const entryPages = {
         fields: [
 
           {
-
             name: "facility",
-
             label: "Facility Name",
-
-            placeholder: "Enter facility name",
-
+            type: "select",
+            options: [],
+            required: true,
           },
 
           {
 
             name: "record_date",
-
             label: "Record Date",
-
             type: "date",
+            required: true,
 
           },
 
@@ -412,8 +428,9 @@ const entryPages = {
             name: "facility",
 
             label: "Facility Name",
-
-            placeholder: "Enter facility name",
+            type: "select",
+            options: [],
+            required: true,
 
           },
 
@@ -425,6 +442,8 @@ const entryPages = {
 
             type: "date",
 
+            required: true,
+
           },
 
           {
@@ -435,6 +454,8 @@ const entryPages = {
 
             type: "date",
 
+            required: true,
+
           },
 
           {
@@ -442,6 +463,7 @@ const entryPages = {
             label: "Electricity Consumption (kWh)",
             type: "number",
             placeholder: "Enter monthly consumption",
+            required: true,
           },
           {
             name: "demand",
@@ -546,11 +568,13 @@ const entryPages = {
 
             name: "total_amount",
 
-            label: "Total Amount",
+            label: "Total Electricity Bill Amount",
 
             type: "number",
 
-            placeholder: "Enter total amount",
+            placeholder: "Enter total bill amount",
+
+            required: true,
 
           },
 
@@ -617,10 +641,9 @@ const entryPages = {
           {
 
             name: "record_date",
-
             label: "Reporting Date",
-
             type: "date",
+            required: true,
 
           },
 
@@ -738,187 +761,76 @@ const entryPages = {
 
   },
 
+
   "Environmental Data Entry": {
-
     title: "Environmental Data Entry",
-
-    description: "Record environmental indicators and measurements.",
-
+    description: "Record weather and environmental measurements.",
     barcodeField: "reference_code",
-
     icon: Leaf,
-
     sections: [
-
       {
-
         title: "General Information",
-
         fields: [
-
           {
-
             name: "facility",
-
             label: "Facility Name",
-
-            placeholder: "Enter facility name",
-
+            required: true,
           },
-
           {
-
             name: "record_date",
-
-            label: "Reporting Date",
-
-            type: "date",
-
+            label: "Measurement Date and Time",
+            type: "datetime-local",
+            required: true,
           },
-
           {
-
-            name: "indicator",
-
-            label: "Environmental Indicator",
-
+            name: "weather_condition",
+            label: "Weather Condition",
             type: "select",
-
             options: [
-
-              "Greenhouse Gas Emissions",
-
-              "Water Consumption",
-
-              "Waste Generated",
-
-              "Waste Recycled",
-
-              "Air Emissions",
-
+              "Sunny",
+              "Cloudy",
+              "Rainy",
+              "Stormy",
+              "Windy",
               "Other",
-
             ],
-
+            required: true,
           },
-
-          {
-
-            name: "emission_scope",
-
-            label: "Emission Scope (If Applicable)",
-
-            type: "select",
-
-            options: [
-
-              "Not Applicable",
-
-              "Scope 1",
-
-              "Scope 2",
-
-              "Scope 3",
-
-            ],
-
-          },
-
-          {
-
-            name: "reference_code",
-
-            label: "Sample / Reference ID",
-
-            placeholder: "Optional barcode or sample reference",
-
-          },
-
         ],
-
       },
-
       {
-
-        title: "Environmental Measurements",
-
+        title: "Weather Measurements",
         fields: [
-
           {
-
-            name: "measured_value",
-
-            label: "Measured Value",
-
+            name: "temperature",
+            label: "Temperature (°C)",
             type: "number",
-
-            placeholder: "Enter measured value",
-
+            required: true,
           },
-
           {
-
-            name: "unit",
-
-            label: "Measurement Unit",
-
-            placeholder: "e.g. kgCO2e, mÂ³, tonnes",
-
-          },
-
-          {
-
-            name: "emission_factor",
-
-            label: "Emission Factor (If Applicable)",
-
+            name: "humidity",
+            label: "Humidity (%)",
             type: "number",
-
-            placeholder: "Enter emission factor",
-
+            required: true,
           },
-
           {
-
-            name: "reporting_period",
-
-            label: "Reporting Period",
-
-            placeholder: "e.g. Monthly, Annually",
-
+            name: "rainfall",
+            label: "Rainfall (mm)",
+            type: "number",
+            required: true,
           },
-
-        ],
-
-      },
-
-      {
-
-        title: "Additional Information",
-
-        fields: [
-
           {
-
-            name: "remarks",
-
-            label: "Remarks",
-
-            type: "textarea",
-
-            placeholder: "Enter environmental notes...",
-
-            fullWidth: true,
-
+            name: "solar_radiation",
+            label: "Solar Radiation (W/m²)",
+            type: "number",
+            required: true,
           },
-
         ],
-
       },
-
     ],
-
   },
+
+    
 
   "Equipment Registration": {
 
@@ -941,10 +853,9 @@ const entryPages = {
           {
 
             name: "equipment_name",
-
             label: "Equipment Name",
-
             placeholder: "Enter equipment name",
+            required: true,
 
           },
 
@@ -961,10 +872,9 @@ const entryPages = {
           {
 
             name: "equipment_type",
-
             label: "Equipment Type",
-
             type: "select",
+            required: true,
 
             options: [
 
@@ -1154,10 +1064,6 @@ const recordPageConfigs = {
 
       { key: "record_date", label: "Record Date" },
 
-      { key: "meter_number", label: "Meter Number" },
-
-      { key: "energy_source", label: "Energy Source" },
-
       { key: "consumption", label: "Consumption" },
 
       { key: "consumption_unit", label: "Unit" },
@@ -1250,9 +1156,19 @@ const recordPageConfigs = {
 
       { key: "location", label: "Location" },
 
+      { key: "department", label: "Department" },
+
       { key: "manufacturer", label: "Manufacturer" },
 
+      { key: "model", label: "Model" },
+
+      { key: "rated_capacity_display", label: "Rated Capacity" },
+
+      { key: "installation_date", label: "Installation Date" },
+
       { key: "operating_status", label: "Status" },
+      { key: "estimated_rated_power_kw", label: "Estimated Power (kW)" },
+      { key: "allocated_annual_energy_kwh", label: "Allocated Annual Energy (kWh)" },
 
       { key: "savedAt", label: "Saved At" },
 
@@ -1261,37 +1177,20 @@ const recordPageConfigs = {
   },
 
   "Environmental Records": {
-
     title: "Environmental Records",
-
     entryTitle: "Environmental Data Entry",
-
-    description: "View environmental measurements and indicators.",
-
+    description: "View weather and environmental measurements.",
     columns: [
-
       { key: "facility", label: "Facility" },
-
-      { key: "record_date", label: "Date" },
-
-      { key: "indicator", label: "Indicator" },
-
-      { key: "emission_scope", label: "Emission Scope" },
-
-      { key: "reference_code", label: "Sample / Reference ID" },
-
-      { key: "measured_value", label: "Measured Value" },
-
-      { key: "unit", label: "Unit" },
-
-      { key: "emission_factor", label: "Emission Factor" },
-
+      { key: "record_date", label: "Measurement Date" },
+      { key: "temperature", label: "Temperature (°C)" },
+      { key: "humidity", label: "Humidity (%)" },
+      { key: "weather_condition", label: "Weather" },
+      { key: "rainfall", label: "Rainfall (mm)" },
+      { key: "solar_radiation", label: "Solar Radiation (W/m²)" },
       { key: "savedAt", label: "Saved At" },
-
     ],
-
   },
-
 };
 
 // REUSABLE FEATURE CARD
@@ -1372,72 +1271,87 @@ function PanelHeader({ icon: Icon, title }) {
 
 // ========================================
 
-function Sidebar({ activeNav, onNavigate }) {
+function Sidebar({ activeNav, onNavigate, user, onLogout }) {
+  const displayName = user?.displayName || "Staff";
+
+  const staffNavigation = navigationItems.filter(
+    (item) => item.label !== "Logout"
+  );
 
   return (
+    <aside className="staff-sidebar">
 
-    <aside className="sidebar">
+      {/* BRAND */}
+      <div className="staff-brand">
+        <img
+          src="/energylens-logo.png"
+          alt="EnergyLens"
+          className="staff-brand-logo"
+        />
 
-      <div className="brand">
-
-        <ChartNoAxesCombined size={31} strokeWidth={2.2} />
-
-        <span>EnergyLens</span>
-
+        <div>
+          <strong>EnergyLens</strong>
+          <span>ANALYTICS PLATFORM</span>
+        </div>
       </div>
 
-      <nav className="sidebar-nav">
+      {/* ROLE */}
+      <div className="staff-role-label">
+        STAFF WORKSPACE
+      </div>
 
-        {navigationItems.map((item) => {
-
+      {/* NAVIGATION */}
+      <nav className="staff-navigation">
+        {staffNavigation.map((item) => {
           const Icon = item.icon;
+          const active = activeNav === item.label;
 
           return (
-
             <button
-
-              type="button"
-
               key={item.label}
-
-              className={`nav-item ${
-
-                activeNav === item.label ? "active" : ""
-
-              }`}
-
+              type="button"
+              className={`staff-nav-item ${active ? "active" : ""}`}
               onClick={() => onNavigate(item.label)}
-
             >
-
-              <Icon size={21} strokeWidth={2} />
+              <Icon size={19} strokeWidth={2} />
 
               <span>{item.label}</span>
 
+              {active && (
+                <span className="staff-nav-indicator" />
+              )}
             </button>
-
           );
-
         })}
-
       </nav>
 
-      <div className="sidebar-decoration" aria-hidden="true">
+      {/* USER PROFILE AND LOGOUT */}
+      <div className="staff-sidebar-bottom">
 
-        <span />
+        <div className="staff-user-card">
+          <span className="staff-avatar">
+            {displayName.charAt(0).toUpperCase()}
+          </span>
 
-        <span />
+          <div>
+            <strong>{displayName}</strong>
+            <span>Staff</span>
+          </div>
+        </div>
 
-        <span />
-
-        <span />
+        <button
+          type="button"
+          className="staff-logout-button"
+          onClick={onLogout}
+        >
+          <LogOut size={18} />
+          Logout
+        </button>
 
       </div>
 
     </aside>
-
   );
-
 }
 
 // ========================================
@@ -1447,8 +1361,21 @@ function Sidebar({ activeNav, onNavigate }) {
 // ========================================
 
 
-function EntryField({ field, value, onChange }) {
+
+function EntryField({
+  field,
+  value,
+  onChange,
+  facilities = [],
+  isLoadingFacilities = false,
+  selectedFacilityId = "",
+}) {
   const id = `entry-${field.name}`;
+
+  // Facility selection is required.
+  // Other fields are optional unless explicitly configured.
+  const isRequired =
+    field.required === true || field.name === "facility";
 
   return (
     <div
@@ -1458,26 +1385,63 @@ function EntryField({ field, value, onChange }) {
     >
       <label htmlFor={id}>
         {field.label}
-        <span className="field-required">
-          * Required
-        </span>
+        {isRequired ? (
+          <span className="field-required">
+            * Required
+          </span>
+        ) : (
+          <span className="field-optional">
+            (Optional)
+          </span>
+        )}
       </label>
 
-      {field.type === "select" ? (
+      {field.name === "facility" ? (
         <select
           id={id}
           name={field.name}
-          value={value ?? ""}
-          required
+          value={value || selectedFacilityId || ""}
+          required={isRequired}
+          disabled={
+            isLoadingFacilities ||
+            facilities.length === 0
+          }
           onChange={(event) =>
             onChange(field.name, event.target.value)
           }
         >
-          <option value="" disabled>
-            Select {field.label}
+          <option value="">
+            {isLoadingFacilities
+              ? "Loading facilities..."
+              : "Select Facility"}
           </option>
 
-          {field.options.map((option) => (
+          {facilities.map((facility) => (
+            <option
+              key={facility.facilityId}
+              value={facility.facilityId}
+            >
+              {facility.facilityName ||
+                facility.name ||
+                facility.facilityId}
+            </option>
+          ))}
+        </select>
+      ) : field.type === "select" ? (
+        <select
+          id={id}
+          name={field.name}
+          value={value ?? ""}
+          required={isRequired}
+          onChange={(event) =>
+            onChange(field.name, event.target.value)
+          }
+        >
+          <option value="">
+            {isRequired ? "Select an option" : "N/A"}
+          </option>
+
+          {(field.options || []).map((option) => (
             <option key={option} value={option}>
               {option}
             </option>
@@ -1489,8 +1453,8 @@ function EntryField({ field, value, onChange }) {
           name={field.name}
           rows={4}
           value={value ?? ""}
-          placeholder={field.placeholder || "Enter information"}
-          required
+          placeholder={isRequired ? (field.placeholder || "Enter information") : "N/A"}
+          required={isRequired}
           onChange={(event) =>
             onChange(field.name, event.target.value)
           }
@@ -1507,8 +1471,8 @@ function EntryField({ field, value, onChange }) {
             field.type === "number" ? "0" : undefined
           }
           value={value ?? ""}
-          placeholder={field.placeholder || "Enter information"}
-          required
+          placeholder={isRequired ? (field.placeholder || "Enter information") : "N/A"}
+          required={isRequired}
           onChange={(event) =>
             onChange(field.name, event.target.value)
           }
@@ -1517,6 +1481,7 @@ function EntryField({ field, value, onChange }) {
     </div>
   );
 }
+
 
 // ========================================
 
@@ -1742,25 +1707,82 @@ function BarcodeScanner({ onDetected, onClose }) {
 
 }
 
+// FIXED BACK-TO-DASHBOARD CONTROL
+// Remains visible while staff scroll through forms, records, and OCR pages.
+function FloatingBackButton({ onBack }) {
+  return (
+    <button
+      type="button"
+      className="floating-dashboard-back"
+      onClick={onBack}
+      aria-label="Back to Dashboard"
+      title="Back to Dashboard"
+      style={{
+        position: "fixed",
+        top: "50%",
+        right: "22px",
+        transform: "translateY(-50%)",
+        zIndex: 1200,
+        display: "inline-flex",
+        alignItems: "center",
+        justifyContent: "center",
+        gap: "10px",
+        minHeight: "50px",
+        padding: "0 20px",
+        border: "1px solid rgba(255,255,255,0.18)",
+        borderRadius: "999px",
+        background: "#2868c7",
+        color: "#ffffff",
+        boxShadow: "0 8px 24px rgba(20, 55, 100, 0.24)",
+        fontSize: "14px",
+        fontWeight: 600,
+        cursor: "pointer",
+        whiteSpace: "nowrap",
+      }}
+    >
+      <ArrowLeft size={18} aria-hidden="true" />
+      <span>Back to Dashboard</span>
+    </button>
+  );
+}
+
 // FIVE ENTRY PAGES
 
 // ========================================
 
 function EntryPage({
-
   config,
-
   onBack,
-
   onSave,
-
   savedCount,
-
+  facilities = [],
+  isLoadingFacilities = false,
+  selectedFacilityId = "",
+  initialValues = null,
+  onDashboard,
 }) {
 
   const Icon = config.icon;
 
-  const [formData, setFormData] = useState({});
+  const [formData, setFormData] = useState(() => {
+    if (initialValues) {
+      return {
+        ...initialValues,
+        facility: initialValues.facility || initialValues.facility_id || selectedFacilityId || "",
+      };
+    }
+    return selectedFacilityId ? { facility: selectedFacilityId } : {};
+  });
+
+  useEffect(() => {
+    if (!selectedFacilityId) return;
+
+    setFormData((current) =>
+      current.facility
+        ? current
+        : { ...current, facility: selectedFacilityId }
+    );
+  }, [selectedFacilityId]);
 
   const [scannerOpen, setScannerOpen] = useState(false);
 
@@ -1810,14 +1832,27 @@ function EntryPage({
 
   };
 
-  const handleSubmit = (event) => {
+  const [isSaving, setIsSaving] = useState(false);
 
+  const handleSubmit = async (event) => {
     event.preventDefault();
 
-    onSave(config.title, formData);
+    if (isSaving) return;
 
-    setFormData({});
+    setIsSaving(true);
 
+    try {
+      const saved = await onSave(config.title, formData);
+
+      if (saved !== false) {
+        setFormData({});
+        setScanMessage("");
+      }
+    } catch (error) {
+      console.error("Form submission failed:", error);
+    } finally {
+      setIsSaving(false);
+    }
   };
 
   return (
@@ -1826,23 +1861,9 @@ function EntryPage({
 
       {/* PAGE HEADER */}
 
+      <FloatingBackButton onBack={onDashboard || onBack} />
+
       <div className="entry-page-top">
-
-        <button
-
-          type="button"
-
-          className="back-home-button"
-
-          onClick={onBack}
-
-        >
-
-          <ArrowLeft size={17} />
-
-          Back to Dashboard
-
-        </button>
 
         <div className="entry-count">
 
@@ -1888,9 +1909,7 @@ function EntryPage({
 
         <span>
 
-          All fields are optional. Enter the information
-
-          currently available to you.
+          Facility selection is required. All other fields are optional; enter the information currently available to you.
 
         </span>
 
@@ -1987,15 +2006,13 @@ function EntryPage({
               {section.fields.map((field) => (
 
                 <EntryField
-
                   key={field.name}
-
                   field={field}
-
                   value={formData[field.name] ?? ""}
-
                   onChange={handleChange}
-
+                  facilities={facilities}
+                  isLoadingFacilities={isLoadingFacilities}
+                  selectedFacilityId={selectedFacilityId}
                 />
 
               ))}
@@ -2041,17 +2058,12 @@ function EntryPage({
             </button>
 
             <button
-
               type="submit"
-
               className="entry-save-button"
-
+              disabled={isSaving}
             >
-
               <Save size={17} />
-
-              Save Entry
-
+              {isSaving ? (initialValues ? "Updating..." : "Saving...") : (initialValues ? "Update Entry" : "Save Entry")}
             </button>
 
           </div>
@@ -2090,179 +2102,772 @@ function EntryPage({
 
 // ========================================
 
-// DATA RECORDS PAGE
-
+// ========================================
+// FORMAT FIRESTORE RECORD VALUES
 // ========================================
 
-function RecordPage({ config, records, onBack }) {
+// FORMAT FIRESTORE RECORD VALUES
+// ========================================
 
-  const [searchTerm, setSearchTerm] = useState("");
+function formatRecordValue(value) {
+  if (value === null || value === undefined || value === "") {
+    return "—";
+  }
 
-  const normalizedSearch = searchTerm.trim().toLowerCase();
+  if (typeof value?.toDate === "function") {
+    const date = value.toDate();
+    return Number.isNaN(date.getTime()) ? "—" : date.toLocaleString();
+  }
 
-  const filteredRecords = records.filter((record) => {
+  if (value instanceof Date) {
+    return Number.isNaN(value.getTime()) ? "—" : value.toLocaleString();
+  }
 
-    if (!normalizedSearch) return true;
+  if (Array.isArray(value)) {
+    return value.map(formatRecordValue).join(", ");
+  }
 
-    return config.columns.some((column) =>
+  if (typeof value === "number") {
+    return new Intl.NumberFormat("en-MY", {
+      minimumFractionDigits: 2,
+      maximumFractionDigits: 2,
+    }).format(value);
+  }
 
-      String(record[column.key] ?? "")
+  if (typeof value === "object") {
+    try {
+      return JSON.stringify(value);
+    } catch {
+      return "[Object]";
+    }
+  }
 
-        .toLowerCase()
+  return String(value);
+}
 
-        .includes(normalizedSearch)
+// ========================================
+// RECORD PAGE HELPERS
+// ========================================
 
+function getRecordDate(value) {
+  if (!value) return null;
+
+  if (typeof value?.toDate === "function") {
+    const date = value.toDate();
+    return Number.isNaN(date.getTime()) ? null : date;
+  }
+
+  if (value instanceof Date) {
+    return Number.isNaN(value.getTime()) ? null : value;
+  }
+
+  const date = new Date(value);
+
+  return Number.isNaN(date.getTime()) ? null : date;
+}
+
+
+function prepareRecordForEntry(record, config) {
+  const values = {
+    ...record,
+    facility: record?.facility_id || record?.facility || "",
+  };
+
+  // Get the actual entry form configuration.
+  // Record page configurations do not contain sections.
+  const entryConfig = entryPages?.[config?.entryTitle];
+
+  const fields = (entryConfig?.sections || config?.sections || [])
+    .flatMap((section) => section.fields || []);
+
+  // Convert date fields into formats accepted by HTML inputs.
+  for (const field of fields) {
+    if (field.type !== "date" && field.type !== "datetime-local") {
+      continue;
+    }
+
+    const date = getRecordDate(values[field.name]);
+
+    if (!date) {
+      values[field.name] = "";
+      continue;
+    }
+
+    const pad = (part) => String(part).padStart(2, "0");
+
+    const datePart =
+      `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+
+    values[field.name] = field.type === "datetime-local"
+      ? `${datePart}T${pad(date.getHours())}:${pad(date.getMinutes())}`
+      : datePart;
+  }
+
+  // Map Firestore fields to editable form fields.
+  if (config.entryTitle === "Energy Data Entry") {
+    values.consumption =
+      record.electricity_consumption_kwh ?? record.consumption ?? "";
+
+    values.demand =
+      record.peak_demand_kw ?? record.demand ?? "";
+  }
+
+  if (config.entryTitle === "Cost Data Entry") {
+    values.consumption =
+      record.electricity_consumption_kwh ?? record.consumption ?? "";
+
+    values.amount =
+      record.amount ?? record.electricity_cost ?? "";
+
+    values.total_amount =
+      record.total_amount ?? record.electricity_cost ?? record.amount ?? "";
+
+    const asDateInput = (value) => {
+      const date = getRecordDate(value);
+
+      if (!date) {
+        return typeof value === "string" ? value.slice(0, 10) : "";
+      }
+
+      const pad = (part) => String(part).padStart(2, "0");
+
+      return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+    };
+
+    values.billing_start = asDateInput(
+      values.billing_start || record.billing_period_start
     );
 
+    values.billing_end = asDateInput(
+      values.billing_end ||
+      record.billing_period_end ||
+      record.record_date
+    );
+  }
+
+  if (config.entryTitle === "Environmental Data Entry") {
+    values.record_date = values.record_date || record.timestamp || "";
+  }
+
+  return values;
+}
+
+
+function getRecordField(record, keys) {
+  for (const key of keys) {
+    const value = record?.[key];
+
+    if (value !== undefined && value !== null && value !== "") {
+      return value;
+    }
+  }
+
+  return "";
+}
+
+function getRecordFacility(record) {
+  return String(
+    getRecordField(record, [
+      "facility",
+      "facility_name",
+      "facilityName",
+      "facility_id",
+    ]) || ""
+  );
+}
+
+function getRecordConsumption(record) {
+  const value = getRecordField(record, [
+    "consumption",
+    "electricity_consumption_kwh",
+    "energy_consumption",
+    "total_consumption",
+    "consumption_kwh",
+  ]);
+
+  const number = Number(value);
+
+  return Number.isFinite(number) ? number : 0;
+}
+
+function exportRecordsCSV(records, columns, title) {
+  if (!records.length) {
+    window.alert("There are no records to export.");
+    return;
+  }
+
+  const headers = ["No.", ...columns.map((column) => column.label)];
+
+  const escapeCSV = (value) => {
+    let text = value === null || value === undefined ? "" :
+      typeof value === "number" ? String(value) :
+      typeof value?.toDate === "function" ? value.toDate().toISOString() :
+      value instanceof Date ? value.toISOString() : String(value);
+    if (typeof value === "string" && /^[\s]*[=+@-]|^[\t\r]/.test(text)) text = "'" + text;
+    return `"${text.replace(/"/g, '""')}"`;
+  };
+
+  const rows = records.map((record, index) => [
+    index + 1,
+    ...columns.map((column) => record?.[column.key]),
+  ]);
+
+  const csv = [
+    headers.map(escapeCSV).join(","),
+    ...rows.map((row) => row.map(escapeCSV).join(",")),
+  ].join("\r\n");
+
+  const blob = new Blob(
+    ["\uFEFF", csv],
+    { type: "text/csv;charset=utf-8;" }
+  );
+
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+
+  link.href = url;
+  link.download = `${title.replace(/\s+/g, "_")}.csv`;
+
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+
+  URL.revokeObjectURL(url);
+}
+
+// ========================================
+// STAFF RECORDS PAGE
+// ========================================
+
+function RecordPage({
+  config,
+  records = [],
+  onBack,
+  onAdd,
+  onEdit,
+  onCategoryChange,
+  isLoading = false,
+  error = "",
+}) {
+  const [searchTerm, setSearchTerm] = useState("");
+  const [facilityFilter, setFacilityFilter] = useState("All");
+  const [energyFilter, setEnergyFilter] = useState("All");
+  const [dateFrom, setDateFrom] = useState("");
+  const [dateTo, setDateTo] = useState("");
+  const [currentPage, setCurrentPage] = useState(1);
+
+  const pageSize = 7;
+
+  const safeRecords = Array.isArray(records) ? records : [];
+  const allColumns = Array.isArray(config?.columns) ? config.columns : [];
+  const hasValue = (value) => value !== null && value !== undefined &&
+    String(value).trim() !== "" && !["—", "–", "N/A"].includes(String(value).trim());
+  const columns = safeRecords.length
+    ? allColumns.filter((column) => safeRecords.some((record) => hasValue(record?.[column.key])))
+    : allColumns;
+
+  // ========================================
+  // FILTER OPTIONS
+  // ========================================
+
+  const facilities = [
+    ...new Set(
+      safeRecords
+        .map(getRecordFacility)
+        .filter(Boolean)
+    ),
+  ].sort((a, b) =>
+    String(a).localeCompare(String(b), undefined, {
+      sensitivity: "base",
+    })
+  );
+
+  const energySources = [
+    ...new Set(
+      safeRecords
+        .map((record) =>
+          String(record?.energy_source || "").trim()
+        )
+        .filter(Boolean)
+    ),
+  ].sort((a, b) =>
+    String(a).localeCompare(String(b))
+  );
+
+  // ========================================
+  // SEARCH AND FILTER
+  // ========================================
+
+  const filteredRecords = safeRecords.filter((record) => {
+    if (!record || typeof record !== "object") return false;
+
+    const search = searchTerm.trim().toLowerCase();
+
+    if (search) {
+      const matchesSearch = columns.some((column) =>
+        formatRecordValue(record[column.key])
+          .toLowerCase()
+          .includes(search)
+      );
+
+      if (!matchesSearch) return false;
+    }
+
+    if (
+      facilityFilter !== "All" &&
+      getRecordFacility(record) !== facilityFilter
+    ) {
+      return false;
+    }
+
+    if (
+      energyFilter !== "All" &&
+      String(record.energy_source || "") !== energyFilter
+    ) {
+      return false;
+    }
+
+    const recordDate = getRecordDate(
+      getRecordField(record, [
+        "record_date",
+        "timestamp",
+        "billing_start",
+        "installation_date",
+        "created_at",
+      ])
+    );
+
+    if (dateFrom) {
+      if (
+        !recordDate ||
+        recordDate < new Date(`${dateFrom}T00:00:00`)
+      ) {
+        return false;
+      }
+    }
+
+    if (dateTo) {
+      if (
+        !recordDate ||
+        recordDate > new Date(`${dateTo}T23:59:59.999`)
+      ) {
+        return false;
+      }
+    }
+
+    return true;
   });
 
-  return (
+  // ========================================
+  // SUMMARY STATISTICS
+  // ========================================
 
+  const totalRecords = safeRecords.length;
+
+  const totalConsumption = reportSum(safeRecords, reportEnergy);
+
+  const activeFacilities = new Set(
+    safeRecords.map(getRecordFacility).filter(Boolean)
+  ).size;
+
+  const latestRecord = safeRecords.reduce((latest, record) => {
+    const date = getRecordDate(
+      getRecordField(record, [
+        "updated_at",
+        "created_at",
+        "savedAt",
+        "timestamp",
+        "record_date",
+      ])
+    );
+
+    if (!date) return latest;
+
+    return !latest || date > latest ? date : latest;
+  }, null);
+
+  const hasConsumption = columns.some((column) =>
+    [
+      "consumption",
+      "electricity_consumption_kwh",
+      "energy_consumption",
+      "total_consumption",
+      "consumption_kwh",
+    ].includes(column.key)
+  );
+
+  const hasEnergySource = columns.some(
+    (column) => column.key === "energy_source"
+  );
+
+  const hasFacility = columns.some((column) =>
+    ["facility", "facility_name", "facility_id"].includes(column.key)
+  );
+
+  // ========================================
+  // PAGINATION
+  // ========================================
+
+  const totalPages = Math.max(
+    1,
+    Math.ceil(filteredRecords.length / pageSize)
+  );
+
+  const safePage = Math.min(currentPage, totalPages);
+
+  const startIndex = (safePage - 1) * pageSize;
+
+  const displayedRecords = filteredRecords.slice(
+    startIndex,
+    startIndex + pageSize
+  );
+
+  const firstRecord = filteredRecords.length
+    ? startIndex + 1
+    : 0;
+
+  const lastRecord = Math.min(
+    startIndex + pageSize,
+    filteredRecords.length
+  );
+
+  // ========================================
+  // RENDER
+  // ========================================
+
+  return (
     <section className="entry-page record-page">
 
-      <div className="entry-page-top">
+      <FloatingBackButton onBack={onBack} />
 
-        <button
+      {/* PAGE HEADING */}
 
-          type="button"
+      <div className="record-dashboard-heading">
 
-          className="back-home-button"
+        <div className="record-breadcrumb">
+          <button type="button" onClick={onBack}>
+            Dashboard
+          </button>
 
-          onClick={onBack}
+          <span>/</span>
 
-        >
-
-          <ArrowLeft size={17} />
-
-          Back to Dashboard
-
-        </button>
-
-        <div className="entry-count">
-
-          <ClipboardList size={17} />
-
-          <span>{records.length} saved records</span>
-
+          <strong>Data Records</strong>
         </div>
 
-      </div>
-
-      <div className="entry-page-heading">
-
-        <div className="entry-title-icon">
-
-          <Database size={27} />
-
-        </div>
-
-        <div>
-
-          <span className="entry-eyebrow">
-
-            STAFF WORKSPACE / DATA RECORDS
-
-          </span>
-
-          <h1>{config.title}</h1>
-
-          <p>{config.description}</p>
-
-        </div>
-
-      </div>
-
-      <div className="entry-info-note">
-
-        <CheckCircle2 size={18} />
-
-        <span>
-
-          These records are temporary and will remain available only during
-
-          this browser session until Firebase is connected.
-
-        </span>
-
-      </div>
-
-      <div className="record-list-card">
-
-        <div className="record-list-toolbar">
+        <div className="record-heading-main">
 
           <div>
+            <h1>Data Records</h1>
+            <p>Manage and review records across your assigned facilities.</p>
+          </div>
 
-            <h2>{config.title}</h2>
+          <div className="record-heading-actions">
 
-            <p>Review the information submitted through the data entry form.</p>
+            <button type="button" className="page-dashboard-button record-dashboard-back-button" onClick={onBack}>
+              <ArrowLeft size={16} /> Back to Dashboard
+            </button>
+            <span className="record-firestore-status" role="status">
+              <span className={`record-status-dot ${
+                error ? "error" : ""
+              }`} />
+
+              {error
+                ? "Firestore connection issue"
+                : isLoading
+                  ? "Syncing records..."
+                  : "Records loaded"}
+            </span>
+
+            <button
+              type="button"
+              className="record-export-button"
+              disabled={isLoading || Boolean(error) || filteredRecords.length === 0}
+              onClick={() =>
+                exportRecordsCSV(
+                  filteredRecords,
+                  columns,
+                  config.title
+                )
+              }
+            >
+              <Download size={15} /> Export CSV
+            </button>
+
+            <button
+              type="button"
+              className="record-add-button"
+              onClick={onAdd}
+              disabled={!onAdd}
+            >
+              <Plus size={16} /> Add Record
+            </button>
 
           </div>
 
-          <input
+        </div>
 
-            className="record-search-input"
+      </div>
 
-            type="search"
+      <nav className="staff-record-tabs" aria-label="Record categories">
+        {recordsItems.map(({ title, icon: Icon }) => (
+          <button type="button" key={title} aria-current={config.title === title ? "page" : undefined}
+            className={config.title === title ? "is-active" : ""}
+            onClick={() => onCategoryChange(title)}><Icon size={18} /> {title}</button>
+        ))}
+      </nav>
 
-            value={searchTerm}
+      {/* SUMMARY CARDS */}
 
-            onChange={(event) => setSearchTerm(event.target.value)}
+      <div className="record-summary-grid">
 
-            placeholder="Search records..."
+        <article className="record-summary-card">
+          <span className="staff-record-metric-label">Total Records <Database size={19} /></span>
 
-            aria-label={`Search ${config.title}`}
+          <strong>
+            {isLoading || error ? "—" : totalRecords.toLocaleString("en-MY")}
+          </strong>
 
-          />
+          <small>Available Firestore records</small>
+        </article>
+
+        <article className="record-summary-card">
+          <span className="staff-record-metric-label">
+            {hasConsumption ? "Total Consumption" : "Filtered Records"}
+            {hasConsumption ? <Zap size={19} /> : <Search size={19} />}
+          </span>
+
+          <strong>
+            {isLoading || error ? "—" : hasConsumption
+              ? reportFormat(totalConsumption, "kWh")
+              : filteredRecords.length.toLocaleString("en-MY")}
+          </strong>
+
+          <small>
+            {hasConsumption
+              ? "Sum of recorded kWh (may overlap)"
+              : "Records matching your filters"}
+          </small>
+        </article>
+
+        <article className="record-summary-card">
+          <span className="staff-record-metric-label">Active Facilities <Building2 size={19} /></span>
+
+          <strong>
+            {isLoading || error ? "—" : `${activeFacilities} ${activeFacilities === 1 ? "Facility" : "Facilities"}`}
+          </strong>
+
+          <small>Facilities represented in records</small>
+        </article>
+
+        <article className="record-summary-card">
+          <span className="staff-record-metric-label">Last Updated <CalendarDays size={19} /></span>
+
+          <strong>
+            {!isLoading && !error && latestRecord
+              ? latestRecord.toLocaleTimeString([], {
+                  hour: "2-digit",
+                  minute: "2-digit",
+                })
+              : "—"}
+          </strong>
+
+          <small>
+            {latestRecord
+              ? latestRecord.toLocaleDateString()
+              : "No update available"}
+          </small>
+        </article>
+
+      </div>
+
+      {/* RECORD TABLE PANEL */}
+
+      <div className="record-list-card">
+
+        <div className="staff-record-table-heading">
+          <div><h2>{config.title}</h2><p>{config.description}</p></div>
+          <span>{isLoading || error ? "—" : filteredRecords.length.toLocaleString("en-MY")} records</span>
+        </div>
+        {/* FILTER TOOLBAR */}
+
+        <div className="record-filter-toolbar">
+
+          <div className="record-search-wrap">
+            <Search size={17} aria-hidden="true" />
+
+            <input
+              type="search"
+              className="record-search-input"
+              placeholder="Search records..."
+              aria-label="Search records"
+              value={searchTerm}
+              onChange={(event) => {
+                setSearchTerm(event.target.value);
+                setCurrentPage(1);
+              }}
+            />
+          </div>
+
+          <div className="record-filter-controls">
+
+            {hasFacility && (
+              <select
+                value={facilityFilter}
+                onChange={(event) => {
+                  setFacilityFilter(event.target.value);
+                  setCurrentPage(1);
+                }}
+                aria-label="Filter by facility"
+              >
+                <option value="All">All Facilities</option>
+
+                {facilities.map((facility) => (
+                  <option key={facility} value={facility}>
+                    {facility}
+                  </option>
+                ))}
+              </select>
+            )}
+
+            {hasEnergySource && (
+              <select
+                value={energyFilter}
+                onChange={(event) => {
+                  setEnergyFilter(event.target.value);
+                  setCurrentPage(1);
+                }}
+                aria-label="Filter by energy source"
+              >
+                <option value="All">All Energy Sources</option>
+
+                {energySources.map((source) => (
+                  <option key={source} value={source}>
+                    {source}
+                  </option>
+                ))}
+              </select>
+            )}
+
+            <label className="record-date-filter">
+              <span>From</span>
+
+              <input
+                type="date"
+                value={dateFrom}
+                onChange={(event) => {
+                  setDateFrom(event.target.value);
+                  setCurrentPage(1);
+                }}
+              />
+            </label>
+
+            <label className="record-date-filter">
+              <span>To</span>
+
+              <input
+                type="date"
+                value={dateTo}
+                onChange={(event) => {
+                  setDateTo(event.target.value);
+                  setCurrentPage(1);
+                }}
+              />
+            </label>
+
+            <button
+              type="button"
+              className="record-reset-filter"
+              onClick={() => {
+                setSearchTerm("");
+                setFacilityFilter("All");
+                setEnergyFilter("All");
+                setDateFrom("");
+                setDateTo("");
+                setCurrentPage(1);
+              }}
+            >
+              Reset
+            </button>
+
+          </div>
 
         </div>
 
-        {filteredRecords.length > 0 ? (
+        {/* TABLE */}
+
+        {isLoading ? (
+
+          <div className="record-state-message">
+            Loading records from Firestore...
+          </div>
+
+        ) : error ? (
+
+          <div className="record-state-message record-error">
+            {error}
+          </div>
+
+        ) : displayedRecords.length > 0 ? (
 
           <div className="record-table-wrap">
 
             <table className="record-table">
 
               <thead>
-
                 <tr>
-
                   <th>No.</th>
 
-                  {config.columns.map((column) => (
-
-                    <th key={column.key}>{column.label}</th>
-
+                  {columns.map((column) => (
+                    <th key={column.key}>
+                      {column.label}
+                    </th>
                   ))}
-
+                  <th>Actions</th>
                 </tr>
-
               </thead>
 
               <tbody>
 
-                {filteredRecords.map((record, index) => (
+                {displayedRecords.map((record, index) => (
 
-                  <tr key={record.id ?? `${config.title}-${index}`}>
+                  <tr
+                    key={`${record.id || record.energy_id ||
+                      record.cost_id || record.operation_id ||
+                      record.equipment_id || record.environmental_id ||
+                      config.title}-${startIndex + index}`}
+                  >
 
-                    <td>{index + 1}</td>
+                    <td>{startIndex + index + 1}</td>
 
-                    {config.columns.map((column) => (
+                    {columns.map((column) => {
 
-                      <td key={column.key}>
+                      const value = record[column.key];
 
-                        {record[column.key] === null ||
-
-                        record[column.key] === undefined ||
-
-                        record[column.key] === ""
-
-                          ? "â€”"
-
-                          : String(record[column.key])}
-
-                      </td>
-
-                    ))}
+                      return (
+                        <td key={column.key}>
+                          {column.key === "energy_source" &&
+                          value &&
+                          value !== "—" ? (
+                            <span className="record-value-tag">
+                              {formatRecordValue(value)}
+                            </span>
+                          ) : (
+                            formatRecordValue(value)
+                          )}
+                        </td>
+                      );
+                    })}
+                    <td className="record-row-actions">
+                      <button
+                        type="button"
+                        className="record-edit-button"
+                        onClick={() => {
+                          onEdit?.(record);
+                        }}
+                      >
+                        <Pencil size={14} /> Edit
+                      </button>
+                    </td>
 
                   </tr>
 
@@ -2276,29 +2881,60 @@ function RecordPage({ config, records, onBack }) {
 
         ) : (
 
-          <div className="record-empty-state">
-
-            <Database size={34} />
-
+          <div className="record-state-message">
             <h3>
-
-              {records.length === 0
-
+              {safeRecords.length === 0
                 ? "No records available yet"
-
                 : "No matching records found"}
-
             </h3>
 
             <p>
-
-              {records.length === 0
-
-                ? `Submit a ${config.entryTitle} form to see its saved records here.`
-
-                : "Try another search term."}
-
+              {safeRecords.length === 0
+                ? `Submit a ${config.entryTitle} form to see records here.`
+                : "Try changing your search or filters."}
             </p>
+          </div>
+
+        )}
+
+        {/* PAGINATION */}
+
+        {!isLoading && !error && (
+
+          <div className="record-pagination">
+
+            <span>
+              Showing {firstRecord}–{lastRecord} of{" "}
+              {filteredRecords.length.toLocaleString("en-MY")} records
+            </span>
+
+            <div className="record-pagination-controls">
+
+              <button
+                type="button"
+                disabled={safePage <= 1}
+                onClick={() => setCurrentPage((page) => Math.max(1, page - 1))}
+              >
+                ‹ Previous
+              </button>
+
+              <span className="record-current-page">
+                {safePage}
+              </span>
+
+              <span>of {totalPages}</span>
+
+              <button
+                type="button"
+                disabled={safePage >= totalPages}
+                onClick={() =>
+                  setCurrentPage((page) => Math.min(totalPages, page + 1))
+                }
+              >
+                Next ›
+              </button>
+
+            </div>
 
           </div>
 
@@ -2306,23 +2942,614 @@ function RecordPage({ config, records, onBack }) {
 
       </div>
 
-      <p className="entry-disclaimer">
-
-        Demo mode: records are stored in React state only. They are not yet
-
-        saved to Firebase and will be cleared when the page is refreshed.
-
-      </p>
-
     </section>
-
   );
-
 }
+
+
+
 
 // PLACEHOLDER FOR OTHER PAGES
 
 // ========================================
+
+// Read-only Staff reporting. No Firestore writes or new collections.
+function reportNumber(value) {
+  if (value === null || value === undefined || typeof value === "boolean" || String(value).trim() === "") return null;
+  const n = Number(value);
+  return Number.isFinite(n) && n >= 0 ? n : null;
+}
+
+// Source interval and report interval are different: hourly readings can be
+// aggregated to a day, month, quarter or year without changing Firestore.
+const REPORT_INTERVALS = ["hourly", "daily", "monthly", "quarterly", "yearly"];
+const REPORT_INTERVAL_RANK = Object.fromEntries(REPORT_INTERVALS.map((value, index) => [value, index]));
+const REPORT_TIME_ZONE = "Asia/Kuala_Lumpur";
+const reportClock = new Intl.DateTimeFormat("en-CA", {
+  timeZone: REPORT_TIME_ZONE, year: "numeric", month: "2-digit", day: "2-digit",
+  hour: "2-digit", hourCycle: "h23",
+});
+
+function reportLocalParts(date) {
+  if (!date || !Number.isFinite(date.getTime())) return null;
+  const parts = Object.fromEntries(reportClock.formatToParts(date).map(({ type, value }) => [type, value]));
+  return { year: parts.year, month: parts.month, day: parts.day, hour: parts.hour };
+}
+
+function reportPeriod(parts, interval) {
+  if (!parts) return "";
+  const { year, month, day, hour } = parts;
+  if (interval === "hourly") return `${year}-${month}-${day} ${hour}:00`;
+  if (interval === "daily") return `${year}-${month}-${day}`;
+  if (interval === "quarterly") return `${year} Q${Math.ceil(Number(month) / 3)}`;
+  if (interval === "yearly") return year;
+  return `${year}-${month}`;
+}
+
+function reportDate(record) {
+  return getRecordDate(getRecordField(record, [
+    "billing_end", "billing_period_end", "timestamp", "record_date", "date", "month",
+  ]));
+}
+
+function reportFrequency(record) {
+  const interpret = (value) => {
+    const text = String(value || "").toLowerCase().trim();
+    if (!text) return "";
+    if (/quarter/.test(text)) return "quarterly";
+    if (/annual|year/.test(text)) return "yearly";
+    if (/month/.test(text)) return "monthly";
+    if (/daily|(?:^|[^a-z])day(?:[^a-z]|$)/.test(text)) return "daily";
+    if (/hour/.test(text)) return "hourly";
+    return "";
+  };
+  const explicit = interpret(getRecordField(record, [
+    "billing_frequency", "frequency", "granularity", "data_frequency", "record_frequency", "period_type",
+  ]));
+  if (explicit) return explicit;
+  // The imported EnergyLens data identifies its granularity in sourceFile,
+  // for example facility_hourly.parquet, rather than a frequency field.
+  const fromFile = interpret(getRecordField(record, ["sourceFile", "source_file", "source_filename"]));
+  if (fromFile) return fromFile;
+  const start = getRecordDate(record.billing_start || record.billing_period_start);
+  const end = getRecordDate(record.billing_end || record.billing_period_end);
+  if (start && end && (end - start) / 86400000 >= 25 && (end - start) / 86400000 <= 35) return "monthly";
+  return "unspecified";
+}
+
+function reportIsTest(record) {
+  if (record.is_test_data === true || record.is_test === true) return true;
+  if (/tariff scenario/i.test(String(record.data_type || ""))) return true;
+  return [record.id, record.energy_id, record.cost_id].some((id) => /^TEST_/i.test(String(id || "")));
+}
+
+function reportIsSynthetic(record) {
+  return reportIsTest(record) || record.is_synthetic === true ||
+    /synthetic/i.test([record.dataOrigin, record.data_origin, record.data_type, record.data_source].filter(Boolean).join(" "));
+}
+
+function reportScenarioSample(record) {
+  const sample = reportNumber(record.sample_number);
+  return sample !== null && Number.isInteger(sample) && sample > 0 ? String(sample) : "";
+}
+
+function reportMonthBounds(parts) {
+  const { year, month } = parts;
+  const last = new Date(Date.UTC(Number(year), Number(month), 0)).getUTCDate();
+  return { start: `${year}-${month}-01`, end: `${year}-${month}-${String(last).padStart(2, "0")}` };
+}
+
+function prepareReportRows(rows) {
+  return rows.map((record) => {
+    const interval = reportFrequency(record);
+    let parts = reportLocalParts(reportDate(record));
+    // The monthly tariff dataset has a separate YYYY-MM key. That key
+    // defines the cost month even when record_date uses a different day.
+    const month = String(record.month || "");
+    if (interval === "monthly" && /^\d{4}-(0[1-9]|1[0-2])$/.test(month)) {
+      const [year, monthNumber] = month.split("-");
+      parts = { year, month: monthNumber, day: "01", hour: "00" };
+    }
+    if (!parts) return null;
+    return {
+      record, parts,
+      day: reportPeriod(parts, "daily"),
+      interval,
+      synthetic: reportIsSynthetic(record),
+      test: reportIsTest(record),
+      sample: reportScenarioSample(record),
+    };
+  }).filter(Boolean);
+}
+
+function reportCanGroup(interval, grouping) {
+  // With unlabelled granularity, a coarser date-grouped report is possible,
+  // but never imply that those records represent individual hours or days.
+  if (interval === "unspecified") return REPORT_INTERVAL_RANK[grouping] >= REPORT_INTERVAL_RANK.monthly;
+  return Number.isInteger(REPORT_INTERVAL_RANK[interval]) &&
+    REPORT_INTERVAL_RANK[interval] <= REPORT_INTERVAL_RANK[grouping];
+}
+
+function reportInputRows(rows, grouping) {
+  // A single input interval per facility and collection avoids adding an
+  // hourly series to daily/monthly versions of the same measurements.
+  const rank = (interval) => REPORT_INTERVAL_RANK[interval] ?? Infinity;
+  const selected = new Map();
+  for (const row of rows) {
+    if (!reportCanGroup(row.interval, grouping)) continue;
+    const key = String(row.record.facility_id);
+    if (!selected.has(key) || rank(row.interval) < rank(selected.get(key))) selected.set(key, row.interval);
+  }
+  return rows.filter((row) => selected.get(String(row.record.facility_id)) === row.interval);
+}
+
+function reportIntervalLabel(interval) {
+  return interval ? interval[0].toUpperCase() + interval.slice(1) : "";
+}
+
+function reportScenarioMonthKey(row) {
+  return `${row.record.facility_id}:${reportPeriod(row.parts, "monthly")}`;
+}
+
+function selectScenarioMonths(rows, sample) {
+  // A sample is an alternative simulated bill, not an additional charge.
+  // Refuse ambiguous duplicate alternatives rather than summing them.
+  const groups = new Map();
+  for (const row of rows) {
+    if (!row.test || row.interval !== "monthly" || row.sample !== sample) continue;
+    const key = reportScenarioMonthKey(row);
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(row);
+  }
+  const valid = [];
+  let conflicts = 0;
+  for (const group of groups.values()) {
+    if (group.length === 1) valid.push(group[0]);
+    else conflicts += group.length;
+  }
+  return { rows: valid, conflicts };
+}
+
+function reportScenarioRate(record) {
+  // This is a blended monthly scenario rate, not an hourly tariff.
+  // Check against the explicit monthly kWh and RM bill when available.
+  const bill = reportCost(record);
+  const kwh = reportNumber(record.monthly_energy_kwh);
+  const provided = reportNumber(record.cost_per_kwh);
+  if (bill === null || kwh === null || kwh <= 0) return null;
+  const blended = bill / kwh;
+  if (provided !== null && Math.abs(provided - blended) > Math.max(0.0001, blended * 0.005)) return null;
+  return blended;
+}
+
+function reportCostGrouping(rows, desired) {
+  // If only daily/monthly bills exist, keep their real, coarser interval;
+  // don't split a recorded bill into artificial hourly values.
+  const available = reportInputRows(rows, "yearly");
+  const rank = available.reduce((max, row) =>
+    Math.max(max, REPORT_INTERVAL_RANK[row.interval] ?? REPORT_INTERVAL_RANK.monthly),
+    REPORT_INTERVAL_RANK[desired]);
+  return REPORT_INTERVALS[rank];
+}
+
+function addReportBucket(map, parts, grouping, field, value) {
+  if (value === null) return;
+  const period = reportPeriod(parts, grouping);
+  const bucket = map.get(period) || { period, consumption: null, cost: null };
+  bucket[field] = (bucket[field] ?? 0) + value;
+  map.set(period, bucket);
+}
+
+function sortReportBuckets(map) {
+  return [...map.values()].sort((a, b) => a.period.localeCompare(b.period));
+}
+
+// Energy and cost may have different measurement intervals. Keep their
+// chart series separate and explicitly label scenario-derived estimates.
+function buildReportTotals(energy, cost, grouping, facilities, options = {}) {
+  const selectedEnergy = reportInputRows(energy.filter((row) => !row.test), grouping);
+  const energyBuckets = new Map();
+  const costBuckets = new Map();
+  const byId = new Map();
+  let total = null, totalCost = null, measuredPeak = null, estimatedPeak = null;
+  for (const row of selectedEnergy) {
+    const value = reportEnergy(row.record);
+    const measured = reportDemand(row.record);
+    if (measured !== null) measuredPeak = measuredPeak === null ? measured : Math.max(measuredPeak, measured);
+    // One-hour energy interval: kWh divided by 1 hour gives average kW.
+    // Never use daily/monthly kWh as if they were hourly demand.
+    const estimate = reportNumber(row.record.estimated_peak_kw) ??
+      (row.interval === "hourly" ? value : null);
+    if (estimate !== null) estimatedPeak = estimatedPeak === null ? estimate : Math.max(estimatedPeak, estimate);
+    if (value === null) continue;
+    addReportBucket(energyBuckets, row.parts, grouping, "consumption", value);
+    total = (total ?? 0) + value;
+    const id = String(row.record.facility_id);
+    const item = byId.get(id) || { facility: row.record.facility || id, consumption: 0 };
+    item.consumption += value;
+    byId.set(id, item);
+  }
+
+  const scenario = options.costMode === "scenario";
+  const finer = grouping === "hourly" || grouping === "daily";
+  let costGrouping = grouping, costIntervals = [], costCount = 0, scenarioPeak = null;
+  let scenarioConflicts = 0, partialMonths = 0, estimatedRows = 0, estimateEligibleRows = 0;
+  let costKind = "recorded";
+  if (scenario) {
+    const selection = selectScenarioMonths(cost, options.sample);
+    scenarioConflicts = selection.conflicts;
+    const usable = selection.rows.filter((row) => reportCost(row.record) !== null);
+    const chosen = new Map(usable.map((row) => [reportScenarioMonthKey(row), row]));
+    const used = new Set();
+    // Actual monthly scenario bills are whole-month values. For hourly/daily
+    // charts, apply only that month's verified blended rate to baseline
+    // kWh. This is an explicit simulated estimate, never a billed cost.
+    costKind = finer ? "scenario-estimate" : "scenario-monthly";
+    if (finer) {
+      for (const row of selectedEnergy) {
+        const kwh = reportEnergy(row.record);
+        if (kwh === null) continue;
+        estimateEligibleRows += 1;
+        const match = chosen.get(reportScenarioMonthKey(row));
+        const rate = match ? reportScenarioRate(match.record) : null;
+        if (rate === null) continue;
+        const value = kwh * rate;
+        addReportBucket(costBuckets, row.parts, grouping, "cost", value);
+        totalCost = (totalCost ?? 0) + value;
+        estimatedRows += 1;
+        used.add(reportScenarioMonthKey(match));
+      }
+    } else {
+      for (const row of usable) {
+        const bounds = reportMonthBounds(row.parts);
+        if ((options.from && options.from > bounds.start) || (options.to && options.to < bounds.end)) {
+          partialMonths += 1;
+          continue;
+        }
+        const amount = reportCost(row.record);
+        addReportBucket(costBuckets, row.parts, grouping, "cost", amount);
+        totalCost = (totalCost ?? 0) + amount;
+        used.add(reportScenarioMonthKey(row));
+      }
+    }
+    // Scenario peak reference is reported separately from baseline demand.
+    for (const key of used) {
+      const peak = reportNumber(chosen.get(key)?.record.estimated_peak_kw);
+      if (peak !== null) scenarioPeak = scenarioPeak === null ? peak : Math.max(scenarioPeak, peak);
+    }
+    costCount = used.size;
+    costIntervals = costCount ? ["monthly"] : [];
+  } else {
+    const compatibleCost = cost.filter((row) => !row.test && reportCost(row.record) !== null);
+    costGrouping = reportCostGrouping(compatibleCost, grouping);
+    const selectedCost = reportInputRows(compatibleCost, costGrouping);
+    for (const row of selectedCost) {
+      const value = reportCost(row.record);
+      if (value === null) continue;
+      addReportBucket(costBuckets, row.parts, costGrouping, "cost", value);
+      totalCost = (totalCost ?? 0) + value;
+    }
+    costCount = selectedCost.length;
+    costIntervals = [...new Set(selectedCost.map((row) => row.interval))];
+  }
+
+  const areas = [...byId.keys()].map((id) => {
+    const f = facilities.find((item) => String(item.facilityId) === id);
+    return reportNumber(f?.floor_area_m2 ?? f?.floorAreaM2);
+  });
+  const area = areas.length && areas.every((value) => value !== null && value > 0)
+    ? areas.reduce((sum, value) => sum + value, 0) : null;
+
+  return {
+    energyPeriods: sortReportBuckets(energyBuckets),
+    costPeriods: sortReportBuckets(costBuckets),
+    costGrouping, costKind, scenarioPeak, scenarioConflicts, partialMonths, estimatedRows, estimateEligibleRows,
+    byFacility: [...byId.values()].sort((a, b) => b.consumption - a.consumption),
+    total, totalCost, demand: measuredPeak ?? estimatedPeak,
+    demandEstimated: measuredPeak === null && estimatedPeak !== null,
+    eui: total !== null && area ? total / area : null,
+    energyCount: selectedEnergy.length, costCount,
+    omittedEnergyCount: energy.length - selectedEnergy.length,
+    energyIntervals: [...new Set(selectedEnergy.map((row) => row.interval))],
+    costIntervals,
+  };
+}
+
+function reportCostLabel(kind) {
+  if (kind === "scenario-estimate") return "Estimated cost (test blended rate)";
+  if (kind === "scenario-monthly") return "Simulated tariff cost (test)";
+  return "Total Cost";
+}
+
+function reportSourceLabel(item) {
+  const base = item.source === "synthetic" ? "Synthetic energy" : "Non-synthetic records";
+  return item.costMode === "scenario" ? `${base} · Test tariff sample ${item.sample || "unselected"}` : `${base} · Non-test costs`;
+}
+
+function reportExportRows(item) {
+  const rows = new Map();
+  const include = (series, interval, key) => {
+    for (const entry of series) {
+      const id = `${interval}:${entry.period}`;
+      const row = rows.get(id) || { period: entry.period, interval: reportIntervalLabel(interval), consumption: null, cost: null, cost_basis: "" };
+      row[key] = entry[key];
+      if (key === "cost") row.cost_basis = reportCostLabel(item.costKind) + (item.costMode === "scenario" ? ` · Sample ${item.sample}` : "");
+      rows.set(id, row);
+    }
+  };
+  include(item.energyPeriods, item.frequency, "consumption");
+  include(item.costPeriods, item.costGrouping, "cost");
+  return [...rows.values()].sort((a, b) => a.period.localeCompare(b.period) || a.interval.localeCompare(b.interval));
+}
+
+function reportEnergy(record) {
+  for (const value of [record.electricity_consumption_kwh, record.facility_energy_kwh, record.consumption_kwh]) {
+    const explicit = reportNumber(value);
+    if (explicit !== null) return explicit;
+  }
+  const unit = String(record.consumption_unit || record.unit || "").toLowerCase().trim();
+  if (unit !== "kwh") return null;
+  return reportNumber(record.consumption ?? record.energy_consumption);
+}
+
+function reportCost(record) {
+  // Explicit RM fields identify their currency without needing currency:"MYR".
+  // Use one total, never add the energy/network/capacity/retail components again.
+  for (const value of [record.total_electricity_cost_rm, record.electricity_cost_rm, record.total_cost_rm, record.cost_rm]) {
+    const amount = reportNumber(value);
+    if (amount !== null) return amount;
+  }
+  const currency = String(record.currency || "").toUpperCase().trim();
+  if (!["MYR", "RM", "MYR (RM)"].includes(currency)) return null;
+  return reportNumber(record.electricity_cost ?? record.total_amount ?? record.amount);
+}
+
+function reportDemand(record) {
+  if (record.peak_demand_kw != null) return reportNumber(record.peak_demand_kw);
+  if (String(record.demand_unit || "").toLowerCase() !== "kw") return null;
+  return reportNumber(record.demand);
+}
+
+function reportSum(rows, getter) {
+  const numbers = rows.map(getter).filter((value) => value !== null);
+  return numbers.length ? numbers.reduce((a, b) => a + b, 0) : null;
+}
+
+function reportFormat(value, unit = "") {
+  return value === null || value === undefined
+    ? "—"
+    : `${value.toLocaleString("en-MY", { maximumFractionDigits: 2 })}${unit ? " " + unit : ""}`;
+}
+
+function ReportBars({ title, subtitle, rows, field, unit, color }) {
+  const valid = rows.filter((row) => row[field] !== null);
+  const visible = valid.slice(-168);
+  const maximum = visible.reduce((max, row) => Math.max(max, row[field]), 1);
+  return (
+    <article className="staff-report-card staff-report-chart">
+      <h2>{title}</h2>
+      <p>{subtitle}</p>
+      {valid.length ? (
+        <div className="staff-report-bars">
+          {valid.length > visible.length && <small>Showing the latest {visible.length} of {valid.length} periods. Download CSV for all periods.</small>}
+          {visible.map((row) => (
+            <div className="staff-report-bar-row" key={row.period}>
+              <span>{row.period}</span>
+              <div className="staff-report-bar-track">
+                {row[field] !== null && <div style={{ width: `${row[field] / maximum * 100}%`, background: color }} />}
+              </div>
+              <strong>{reportFormat(row[field], unit)}</strong>
+            </div>
+          ))}
+        </div>
+      ) : <div className="staff-report-empty">No matching values available.</div>}
+    </article>
+  );
+}
+
+function StaffReportsPage({ facilities, isLoadingFacilities, currentUser, onBack, history, setHistory }) {
+  const [facility, setFacility] = useState("all");
+  const [from, setFrom] = useState("");
+  const [to, setTo] = useState("");
+  const [frequency, setFrequency] = useState("monthly");
+  const [source, setSource] = useState("synthetic");
+  const [costMode, setCostMode] = useState("recorded");
+  const [scenarioSample, setScenarioSample] = useState("1");
+  const [data, setData] = useState({ energy: [], cost: [] });
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [report, setReport] = useState(null);
+  const [refresh, setRefresh] = useState(0);
+
+  useEffect(() => {
+    let cancelled = false;
+    setData({ energy: [], cost: [] });
+    setReport(null);
+    setError("");
+    setLoading(true);
+    if (isLoadingFacilities) return () => { cancelled = true; };
+    const assigned = facilities.filter((item) =>
+      item.facilityId && (currentUser.facilityIds || []).some((id) => String(id) === String(item.facilityId))
+    );
+    if (!assigned.length) {
+      setError("No facilities are assigned to this account.");
+      setLoading(false);
+      return () => { cancelled = true; };
+    }
+    Promise.all(assigned.map(async (item) => {
+      const id = item.facilityId;
+      const [energy, cost] = await Promise.all([getEnergyRecords(id), getCostRecords(id)]);
+      const normalize = (rows) => (Array.isArray(rows) ? rows : []).map((row) => ({
+        ...row, facility_id: id, facility: item.facilityName || item.name || id,
+      }));
+      return { energy: normalize(energy), cost: normalize(cost) };
+    })).then((groups) => {
+      if (!cancelled) {
+        const next = {
+          energy: groups.flatMap((group) => group.energy),
+          cost: groups.flatMap((group) => group.cost),
+        };
+        setData(next);
+        const nonTest = [...next.energy, ...next.cost].filter((row) => !reportIsTest(row));
+        setSource((previous) => nonTest.some((row) => reportIsSynthetic(row) === (previous === "synthetic"))
+          ? previous : nonTest.some(reportIsSynthetic) ? "synthetic" : nonTest.length ? "other" : "synthetic");
+        const validScenarios = next.cost.filter((row) => reportIsTest(row) &&
+          reportFrequency(row) === "monthly" && reportScenarioSample(row) && reportCost(row) !== null);
+        const hasSyntheticCost = next.cost.some((row) => !reportIsTest(row) && reportIsSynthetic(row) && reportCost(row) !== null);
+        const loadedSamples = [...new Set(validScenarios.map(reportScenarioSample))].sort((a, b) => Number(a) - Number(b));
+        setScenarioSample((previous) => loadedSamples.includes(previous) ? previous : loadedSamples[0] || previous);
+        // If only test tariff costs are available, make their explicitly
+        // labelled scenario mode visible. Staff can switch to non-test costs.
+        setCostMode(!hasSyntheticCost && validScenarios.length ? "scenario" : "recorded");
+      }
+    }).catch((err) => {
+      if (!cancelled) setError(err?.message || "Unable to load report data.");
+    }).finally(() => {
+      if (!cancelled) setLoading(false);
+    });
+    return () => { cancelled = true; };
+  }, [facilities, isLoadingFacilities, currentUser.uid, refresh]);
+
+  const prepared = useMemo(() => ({
+    energy: prepareReportRows(data.energy),
+    cost: prepareReportRows(data.cost),
+  }), [data]);
+  const scoped = useMemo(() => {
+    const inFacility = (row) => facility === "all" || String(row.record.facility_id) === facility;
+    const inDate = (row) => (!from || row.day >= from) && (!to || row.day <= to);
+    const matches = (row) => inFacility(row) && inDate(row) && !row.test &&
+      row.synthetic === (source === "synthetic");
+    const scenarioRows = prepared.cost.filter((row) => {
+      if (!inFacility(row) || !row.test || row.interval !== "monthly" || !row.sample || reportCost(row.record) === null) return false;
+      const { start, end } = reportMonthBounds(row.parts);
+      return (!from || end >= from) && (!to || start <= to);
+    });
+    return { energy: prepared.energy.filter(matches), cost: prepared.cost.filter(matches), scenarioRows };
+  }, [prepared, facility, source, from, to]);
+  const samples = useMemo(() => [...new Set(scoped.scenarioRows.map((row) => row.sample))].sort((a, b) => Number(a) - Number(b)), [scoped.scenarioRows]);
+  const effectiveMode = source === "synthetic" && costMode === "scenario" ? "scenario" : "recorded";
+  const effectiveSample = scenarioSample;
+  const selectedCost = effectiveMode === "scenario" ? scoped.scenarioRows : scoped.cost;
+  const calculated = useMemo(() => buildReportTotals(scoped.energy, selectedCost, frequency, facilities, {
+    costMode: effectiveMode, sample: effectiveSample, from, to,
+  }), [scoped.energy, selectedCost, frequency, facilities, effectiveMode, effectiveSample, from, to]);
+  const available = useMemo(() => new Set([...scoped.energy, ...selectedCost].map((row) => row.interval)), [scoped.energy, selectedCost]);
+  const canGroup = (interval) => [...available].some((input) => reportCanGroup(input, interval));
+  const invalidRange = Boolean(from && to && from > to);
+  const ready = !loading && !error && !invalidRange && (calculated.energyPeriods.length > 0 || calculated.costPeriods.length > 0);
+  const filteredFacilities = facilities.filter((item) => (currentUser.facilityIds || []).some((id) => String(id) === String(item.facilityId)));
+  const facilityLabel = facility === "all" ? "All assigned facilities" : filteredFacilities.find((item) => String(item.facilityId) === facility)?.facilityName || facility;
+  const snapshot = () => ({
+    id: String(Date.now()) + Math.random().toString(36).slice(2, 6),
+    uid: currentUser.uid, created: new Date().toISOString(), facilityLabel,
+    from, to, frequency, source, costMode: effectiveMode, sample: effectiveSample, ...calculated,
+  });
+  const generate = () => {
+    if (!ready) return;
+    const item = snapshot();
+    setReport(item);
+    setHistory((previous) => [item, ...previous.filter((entry) => entry.uid === currentUser.uid)].slice(0, 20));
+  };
+  const displayed = report || calculated;
+  const exportReport = (item) => exportRecordsCSV(reportExportRows(item), [
+    { key: "period", label: "Period (Malaysia time)" },
+    { key: "interval", label: "Report interval" },
+    { key: "consumption", label: "Recorded consumption (kWh)" },
+    { key: "cost", label: "Cost (MYR)" },
+    { key: "cost_basis", label: "Cost basis" },
+  ], "EnergyLens_Report_" + item.frequency + (item.costMode === "scenario" ? "_TEST_SAMPLE_" + item.sample : ""));
+  const change = (setter) => (event) => { setter(event.target.value); setReport(null); };
+
+  return (
+    <section className="entry-page staff-reports-page">
+      <FloatingBackButton onBack={onBack} />
+      <div className="staff-report-heading">
+        <div><div className="record-breadcrumb"><button onClick={onBack}>Dashboard</button><span>/</span><strong>Reports</strong></div>
+          <h1>Reports</h1><p>Review energy consumption and costs across your assigned facilities.</p>
+        </div>
+        <div className="staff-report-actions">
+          <button className="page-dashboard-button" onClick={onBack}><ArrowLeft size={16} /> Dashboard</button>
+          <button className="record-export-button" disabled={!ready} onClick={() => exportReport(report || snapshot())}>Download CSV</button>
+          <button className="record-export-button" disabled={!ready && !report} onClick={() => window.print()}>Print / PDF</button>
+        </div>
+      </div>
+      <article className="staff-report-card staff-report-filters">
+        <h2>Generate Report</h2>
+        <div className="staff-report-filter-grid">
+          <label>Facility<select value={facility} onChange={change(setFacility)}><option value="all">All assigned facilities</option>{filteredFacilities.map((item) => <option key={item.facilityId} value={item.facilityId}>{item.facilityName || item.name || item.facilityId}</option>)}</select></label>
+          <label>Start date<input type="date" value={from} onChange={change(setFrom)} /></label>
+          <label>End date<input type="date" value={to} onChange={change(setTo)} /></label>
+          <label>Report frequency<select value={frequency} onChange={change(setFrequency)}>{REPORT_INTERVALS.map((item) => <option key={item} value={item} disabled={!loading && !error && available.size > 0 && !canGroup(item)}>{reportIntervalLabel(item)}{!loading && !error && available.size > 0 && !canGroup(item) ? " (requires finer records)" : ""}</option>)}</select></label>
+          <label>Data source<select value={source} onChange={change(setSource)}><option value="synthetic">Synthetic only (non-test energy)</option><option value="other">Not marked synthetic</option></select></label>
+          <label>Cost source<select value={effectiveMode} onChange={change(setCostMode)}>
+            <option value="recorded">Recorded costs (non-test)</option>
+            {source === "synthetic" && <option value="scenario">Synthetic tariff scenario (TEST)</option>}
+          </select></label>
+          {effectiveMode === "scenario" && <label>Tariff scenario sample<select value={effectiveSample} onChange={change(setScenarioSample)} disabled={!samples.length}>
+            {!samples.includes(effectiveSample) && <option value={effectiveSample}>Sample {effectiveSample} (not available for these filters)</option>}
+            {samples.map((sample) => <option key={sample} value={sample}>Sample {sample}</option>)}
+          </select></label>}
+          <button type="button" className="record-add-button staff-generate-report" disabled={!ready} onClick={generate}><FileText size={17} /> Generate Report</button>
+        </div>
+        {!loading && !error && available.size > 0 && <p>Available input records: {[...available].sort((a, b) => (REPORT_INTERVAL_RANK[a] ?? 99) - (REPORT_INTERVAL_RANK[b] ?? 99)).map(reportIntervalLabel).join(", ")}. Reports group records by the selected frequency (Malaysia time).</p>}
+        {effectiveMode === "scenario" && !samples.includes(effectiveSample) && !loading && <p role="status">Sample {effectiveSample} has no matching records. Choose an available sample or change the cost source.</p>}
+        {effectiveMode === "scenario" && <p><strong>TEST scenario — not a billed cost.</strong> Monthly and longer reports sum complete selected scenario bills for one sample. Hourly and daily reports estimate costs from that sample's monthly blended RM/kWh rate and matching baseline energy. Test and ordinary bills are never added together.</p>}
+        {invalidRange && <p role="alert">End date must be on or after the start date.</p>}
+        {loading ? <p role="status">Loading assigned facility records...</p> : error ? <p role="alert">{error} <button className="record-export-button" onClick={() => setRefresh((n) => n + 1)}>Retry</button></p> : !ready && !invalidRange ? <p>No usable energy or MYR cost values match these filters. Try another report frequency, source or date range.</p> : null}
+      </article>
+      {!loading && !error && !invalidRange && <>
+        <div className="staff-report-print-meta"><strong>{facilityLabel}</strong><span>{from || "Earliest record"} – {to || "Latest record"} · {reportIntervalLabel(frequency)} · {reportSourceLabel({ source, costMode: effectiveMode, sample: effectiveSample })} · Malaysia time</span></div>
+        <div className="staff-report-metrics">
+          {[
+            ["Total Consumption", displayed.total, "kWh", Zap, "Recorded kWh values"],
+            [reportCostLabel(displayed.costKind), displayed.totalCost, "MYR", Coins,
+              displayed.costKind === "scenario-estimate" ? "Monthly blended rate × baseline kWh" :
+                displayed.costKind === "scenario-monthly" ? "One test bill per facility-month · not billed" :
+                `Recorded RM values · ${reportIntervalLabel(displayed.costGrouping)} chart`],
+            ["Energy Use Intensity", displayed.eui, "kWh/m²", Activity, "Selected period · available floor area"],
+            [displayed.demandEstimated ? "Estimated Peak Demand" : "Peak Demand", displayed.demand, "kW", ChartNoAxesCombined,
+              displayed.demandEstimated ? "Highest hourly average / estimated kW · not utility maximum" : "Highest available recorded facility demand"],
+          ].map(([label, value, unit, Icon, note]) => (
+            <article key={label} className="staff-report-card staff-report-metric"><div><span>{label}</span><span className="staff-report-icon"><Icon size={19} /></span></div><strong>{reportFormat(value, unit)}</strong><small>{note}</small></article>
+          ))}
+        </div>
+        <p className="staff-report-note">
+          Input intervals used: energy {displayed.energyIntervals.map(reportIntervalLabel).join(", ") || "unavailable"}; cost {displayed.costIntervals.map(reportIntervalLabel).join(", ") || "unavailable"}.
+          {" "}Only the finest compatible energy interval per facility is added; same-interval duplicates and incomplete coverage are not audited.
+          {displayed.omittedEnergyCount > 0 && ` ${displayed.omittedEnergyCount.toLocaleString("en-MY")} energy records at other intervals were excluded.`}
+          {displayed.costKind === "scenario-estimate" && ` Estimated cost coverage: ${displayed.estimatedRows.toLocaleString("en-MY")} of ${displayed.estimateEligibleRows.toLocaleString("en-MY")} selected energy records have a matching verified test monthly rate. Estimated totals may differ from whole-month scenario bills because baseline consumption differs. This is not an actual hourly tariff.`}
+          {displayed.costKind === "scenario-monthly" && " Scenario costs cover complete selected months only; partial months are not prorated."}
+          {displayed.partialMonths > 0 && ` ${displayed.partialMonths} partial-month scenario bills were excluded.`}
+          {displayed.scenarioConflicts > 0 && ` ${displayed.scenarioConflicts} ambiguous duplicate scenario records were excluded.`}
+          {displayed.scenarioPeak !== null && ` Scenario monthly peak reference: ${reportFormat(displayed.scenarioPeak, "kW")} (test estimate; not baseline or billed peak demand).`}
+            {displayed.costKind === "recorded" && displayed.costGrouping !== frequency && ` Recorded costs are charted ${reportIntervalLabel(displayed.costGrouping).toLowerCase()} because finer cost readings are unavailable.`}
+          {" "}Missing values and unconfirmed currency are excluded. EUI is for the selected period, not annual EPI.
+        </p>
+        <div className="staff-report-charts">
+          <ReportBars title={`${reportIntervalLabel(frequency)} Energy Consumption`} subtitle="Recorded consumption (kWh)" rows={displayed.energyPeriods} field="consumption" unit="kWh" color="#3279cf" />
+          <ReportBars title={`${reportIntervalLabel(displayed.costGrouping)} ${displayed.costKind === "scenario-estimate" ? "Estimated Cost Trend" : displayed.costKind === "scenario-monthly" ? "Test Tariff Cost Trend" : "Cost Trend"}`}
+            subtitle={displayed.costKind === "scenario-estimate" ? "Simulated RM allocation using monthly blended rate · not billed hourly costs" :
+              displayed.costKind === "scenario-monthly" ? "Selected test sample bills (MYR)" : "Recorded costs (MYR)"} rows={displayed.costPeriods} field="cost" unit="MYR" color="#18a477" />
+        </div>
+        <article className="staff-report-card">
+          <h2>Consumption by Facility</h2><p>Share of available recorded consumption</p>
+          {displayed.byFacility.length ? displayed.byFacility.map((item, index) => (
+            <div className="staff-report-bar-row" key={index}><span>{item.facility}</span><div className="staff-report-bar-track"><div style={{ width: displayed.total > 0 ? `${item.consumption / displayed.total * 100}%` : "0%" }} /></div><strong>{reportFormat(item.consumption, "kWh")}</strong></div>
+          )) : <div className="staff-report-empty">No consumption data available.</div>}
+          <small>{displayed.energyCount} energy records · {displayed.costCount} cost records matched</small>
+        </article>
+      </>}
+      <article className="staff-report-card staff-report-history">
+        <h2>Report History</h2><p>Reports generated during this signed-in session. No reports are written to Firestore.</p>
+        {history.filter((item) => item.uid === currentUser.uid).length ? (
+          <div className="record-table-wrap"><table className="record-table"><thead><tr><th>Generated</th><th>Facility</th><th>Period</th><th>Frequency</th><th>Cost basis</th><th>Actions</th></tr></thead><tbody>
+            {history.filter((item) => item.uid === currentUser.uid).map((item) => <tr key={item.id}><td>{new Date(item.created).toLocaleString()}</td><td>{item.facilityLabel}</td><td>{item.from || "Earliest record"} – {item.to || "Latest record"}</td><td>{reportIntervalLabel(item.frequency)}</td><td>{reportSourceLabel(item)}</td><td><button type="button" className="record-export-button" onClick={() => exportReport(item)}>CSV</button></td></tr>)}
+          </tbody></table></div>
+        ) : <div className="staff-report-empty">Generate a report to see it here.</div>}
+      </article>
+    </section>
+  );
+}
 
 function PlaceholderPage({ title, onBack }) {
 
@@ -2400,6 +3627,7 @@ function PlaceholderPage({ title, onBack }) {
 
 function DocumentExtractionPage({
   selectedFile,
+  onSelectFile,
   currentUser,
   facilities,
   selectedFacilityId,
@@ -2419,6 +3647,7 @@ function DocumentExtractionPage({
   const [showExtractedText, setShowExtractedText] = useState(false);
   const [extractedText, setExtractedText] = useState("");
   const [isProcessing, setIsProcessing] = useState(false);
+  const [isSaving, setIsSaving] = useState(false);
   const [processingError, setProcessingError] = useState("");
   const [documentId, setDocumentId] = useState("");
   const [previewUrl, setPreviewUrl] = useState("");
@@ -2541,7 +3770,7 @@ function DocumentExtractionPage({
         extractedFields.current_charge_myr;
 
       const extractedValues = {
-        facility: facilityName,
+        facility: selectedFacilityId,
 
         meter_number: extractedFields.meter_number ?? "",
 
@@ -2680,37 +3909,36 @@ function DocumentExtractionPage({
     }));
   };
 
+  
   const handleSave = async (event) => {
     event.preventDefault();
 
-    const unapprovedEstimates = estimatedFields.filter(
-      (estimate) =>
-        estimate.requires_approval !== false &&
-        approvedEstimates[estimate.field] !== true
-    );
+    if (isSaving) return;
 
-    if (unapprovedEstimates.length > 0) {
-      setProcessingError(
-        "Please approve all estimated values before saving."
-      );
-      return;
-    }
-
+    setIsSaving(true);
     setProcessingError("");
 
-    const saved = await onSave(config.title, {
-      ...formValues,
-      approved_estimates: approvedEstimates,
-      estimation_metadata: estimatedFields,
-      ocr_document_id: documentId,
-    });
+    try {
+      const saved = await onSave(config.title, {
+        ...formValues,
+        approved_estimates: approvedEstimates,
+        estimation_metadata: estimatedFields,
+        ocr_document_id: documentId,
+      });
 
-    if (saved === false) {
-      setProcessingError(
-        "The monthly bill could not be saved. Review the message on the dashboard and correct the required fields."
-      );
+      if (saved === false) {
+        setProcessingError(
+          "The monthly bill could not be saved. Please review the facility and try again."
+        );
+      }
+    } catch (error) {
+      console.error("Unable to save extracted bill:", error);
+      setProcessingError(error?.message || "Unable to save the extracted bill.");
+    } finally {
+      setIsSaving(false);
     }
   };
+
   const handlePreview = async () => {
     if (!documentId) {
       setProcessingError(
@@ -2733,54 +3961,69 @@ function DocumentExtractionPage({
   };
 
   return (
-    <section className="document-extraction-page">
-      <div className="document-extraction-toolbar">
+    <section className="document-extraction-page document-extraction-redesign">
+      <FloatingBackButton onBack={onBack} />
+
+      <div className="document-redesign-heading">
+        <div className="document-redesign-title">
+          <div className="document-redesign-breadcrumb">
+            EnergyLens <span>/</span> Staff <span>/</span> Document Extraction
+          </div>
+          <div className="document-redesign-title-row">
+            <h1>Document Extraction</h1>
+            <span className="ocr-version-pill">v2.4 / Smart OCR Processing</span>
+            <span className={`ocr-process-pill ${isExtracted ? "is-complete" : isProcessing ? "is-processing" : ""}`}>
+              <span className="ocr-status-dot" />
+              {isProcessing ? "Processing Document" : isExtracted ? "Document Processed" : "Ready to Process"}
+            </span>
+          </div>
+        </div>
+      </div>
+
+      <div className="document-redesign-filebar">
+        <div className="document-redesign-file-icon">
+          <FileText size={22} />
+        </div>
+        <div className="document-redesign-file-meta">
+          <strong>{selectedFile?.name || "No document selected"}</strong>
+          <span>
+            {selectedFile
+              ? `Uploaded document${selectedFile.size ? ` • ${(selectedFile.size / (1024 * 1024)).toFixed(2)} MB` : ""}`
+              : "Upload a utility bill to begin extraction"}
+          </span>
+        </div>
+        <div className="document-redesign-file-status">
+          <span className={`ocr-file-status ${isExtracted ? "is-complete" : ""}`}>
+            {isProcessing ? "Processing..." : isExtracted ? "Extraction Complete" : "Awaiting Extraction"}
+          </span>
+          <small>{isExtracted ? "OCR Extraction Successful" : "OCR Extraction Not Started"}</small>
+        </div>
+        {!selectedFile && (
+          <label className="ocr-direct-upload">
+            <FileUp size={16} /> Browse Files
+            <input type="file" accept=".pdf,.jpg,.jpeg,.png"
+              onChange={(event) => { onSelectFile?.(event.target.files?.[0]); event.target.value = ""; }}
+            />
+          </label>
+        )}
         <button
           type="button"
-          className="back-home-button"
-          onClick={onBack}
+          className="ocr-view-original-button"
+          onClick={handlePreview}
+          disabled={!documentId}
+          title={!documentId ? "Available after successful extraction" : "View the original uploaded document"}
         >
-          <ArrowLeft size={17} />
-          Back to Dashboard
+          <FileText size={15} />
+          View Original PDF
         </button>
-        <span>DOCUMENT PROCESSING WORKSPACE</span>
       </div>
 
-      <div className="document-extraction-heading">
-        <div className="document-extraction-icon">
-          <ScanLine size={27} />
+      <div className="document-redesign-setup-card">
+        <div className="ocr-section-heading">
+          <span className="ocr-section-number">01</span>
+          <h2>Setup &amp; Facility</h2>
         </div>
-        <div>
-          <span>SMART DOCUMENT IMPORT</span>
-          <h1>Document Extraction</h1>
-          <p>
-            Extract information from Malaysian utility bills
-            and transfer it into the appropriate data entry form.
-          </p>
-        </div>
-      </div>
-
-      <div className="document-source-strip">
-        <FileText size={22} />
-        <div>
-          <strong>{selectedFile?.name || "No document selected"}</strong>
-          <span>Uploaded document</span>
-        </div>
-        <span className="document-source-status">
-          {isProcessing ? "Processing document..." : isExtracted ? "Extraction complete" : "Ready for processing"}
-        </span>
-      </div>
-
-      <div className="document-extraction-workspace">
-        <div className="document-extraction-controls">
-          <div>
-            <span className="extraction-step">STEP 01</span>
-            <h2>Select Facility and Data Entry Form</h2>
-            <p>
-              Choose the facility and destination form for the extracted information.
-            </p>
-          </div>
-
+        <div className="ocr-setup-grid">
           <div className="extraction-form-selector">
             <label htmlFor="ocr-facility">Facility</label>
             <select
@@ -2818,71 +4061,44 @@ function DocumentExtractionPage({
               }}
             >
               {Object.keys(entryPages).map((type) => (
-                <option key={type} value={type}>
-                  {type}
-                </option>
+                <option key={type} value={type}>{type}</option>
               ))}
             </select>
           </div>
 
+          <div className="ocr-extracted-on">
+            <label>Extracted on</label>
+            <div>{isExtracted ? "OCR Extraction Successful" : "Not extracted yet"}</div>
+          </div>
+
           <button
             type="button"
-            className="extraction-start-button"
+            className="extraction-start-button ocr-extract-action"
             onClick={handleExtractAndFill}
             disabled={isProcessing || isLoadingFacilities || !selectedFile || !selectedFacilityId}
           >
-            <ScanLine size={18} />
-            {isProcessing ? "Processing..." : "Extract & Fill Form"}
+            <ScanLine size={17} />
+            {isProcessing ? "Processing..." : isExtracted ? "Extract Again" : "Extract & Fill Form"}
           </button>
         </div>
+      </div>
 
-        {processingError && (
-          <p className="barcode-camera-error" role="alert">
-            {processingError}
-          </p>
-        )}
+      {processingError && (
+        <p className="barcode-camera-error ocr-redesign-error" role="alert">
+          {processingError}
+        </p>
+      )}
 
-        {isExtracted ? (
-          <form
-            className="document-extraction-form"
-            onSubmit={handleSave}
-          >
-            <div className="extraction-results-heading">
-              <div className="document-extraction-icon">
-                <Icon size={23} />
+      {isExtracted ? (
+        <form className="document-extraction-form ocr-redesign-form" onSubmit={handleSave}>
+          {estimatedFields.length > 0 && (
+            <section className="ocr-redesign-card ocr-estimation-section">
+              <div className="ocr-section-heading">
+                <span className="ocr-section-number">02</span>
+                <h2>Historical Estimation Review</h2>
+                <span className="ocr-approval-required">Staff Approval Required</span>
               </div>
-              <div>
-                <span className="extraction-step">STEP 02</span>
-                <h2>{config.title}</h2>
-                <p>Review and edit the OCR results before saving.</p>
-              </div>
-              <span className="extraction-demo-status">
-                OCR Results
-              </span>
-            </div>
-            {estimatedFields.length > 0 && (
-              <div
-                className="entry-section"
-                style={{
-                  border: "1px solid #d6a84f",
-                  borderRadius: "10px",
-                  padding: "20px",
-                  marginBottom: "20px",
-                }}
-              >
-                <div className="entry-section-heading">
-                  <h2>Historical Estimation Review</h2>
-                  <span className="extraction-demo-status">
-                    Staff Approval Required
-                  </span>
-                </div>
-
-                <p>
-                  The following values were estimated using previous
-                  monthly electricity bills for this facility.
-                  Review each value before approving it.
-                </p>
-
+              <div className="ocr-estimation-grid">
                 {estimatedFields.map((estimate) => {
                   const fieldMapping = {
                     consumption_kwh: "consumption",
@@ -2890,61 +4106,43 @@ function DocumentExtractionPage({
                     historical_consumption: "historical_consumption",
                     energy_use_intensity: "energy_use_intensity",
                   };
-
                   const targetField = fieldMapping[estimate.field];
+                  const displayName = estimate.field
+                    .replaceAll("_", " ")
+                    .replace(/\b\w/g, (letter) => letter.toUpperCase());
 
                   return (
-                    <div
-                      key={estimate.field}
-                      style={{
-                        padding: "15px",
-                        marginTop: "12px",
-                        border: "1px solid #ddd",
-                        borderRadius: "8px",
-                      }}
-                    >
-                      <strong>
-                        {estimate.field.replaceAll("_", " ").toUpperCase()}
-                      </strong>
-
-                      <p>
-                        Estimated value:{" "}
-                        <strong>{estimate.value}</strong>
-                      </p>
-
-                      <p>
-                        Estimation method: {estimate.method}
-                      </p>
-
-                      <p>
-                        Historical samples: {estimate.sample_count}
-                      </p>
-
-                      <p>
-                        Confidence: {estimate.confidence}
-                      </p>
-
-                      <label
-                        style={{
-                          display: "flex",
-                          alignItems: "center",
-                          gap: "8px",
-                          cursor: "pointer",
-                        }}
-                      >
+                    <div className="ocr-estimation-item" key={estimate.field}>
+                      <div className="ocr-estimation-item-top">
+                        <strong>{displayName}</strong>
+                        <span className="ocr-confidence-pill">
+                          {estimate.confidence || "Estimated"}
+                        </span>
+                      </div>
+                      <div className="ocr-estimation-stats">
+                        <div>
+                          <span>Estimated Value</span>
+                          <strong>{estimate.value ?? "—"}{estimate.field.includes("consumption") ? " kWh" : estimate.field === "energy_use_intensity" ? " kWh/m²" : ""}</strong>
+                        </div>
+                        <div>
+                          <span>Estimation Method</span>
+                          <strong>{estimate.method || "Historical estimation"}</strong>
+                        </div>
+                        <div>
+                          <span>No. Samples</span>
+                          <strong>{estimate.sample_count ?? "—"}</strong>
+                        </div>
+                      </div>
+                      <label className="ocr-estimation-approval">
                         <input
                           type="checkbox"
-                          checked={
-                            approvedEstimates[estimate.field] === true
-                          }
+                          checked={approvedEstimates[estimate.field] === true}
                           onChange={(event) => {
                             const approved = event.target.checked;
-
                             setApprovedEstimates((current) => ({
                               ...current,
                               [estimate.field]: approved,
                             }));
-
                             if (approved && targetField) {
                               setFormValues((current) => ({
                                 ...current,
@@ -2954,23 +4152,24 @@ function DocumentExtractionPage({
                             }
                           }}
                         />
-
-                        I have reviewed and approve this estimated value.
+                        <span>I have reviewed and approve this estimated value</span>
                       </label>
                     </div>
                   );
                 })}
               </div>
-            )}
+            </section>
+          )}
 
+          <div className="ocr-data-sections-grid">
             {config.sections.map((section, index) => (
               <section
-                className="entry-section extraction-entry-section"
+                className={`entry-section extraction-entry-section ocr-redesign-card ocr-data-section-card ${/additional|remark|note/i.test(section.title) ? "ocr-full-width-section" : ""}`}
                 key={section.title}
               >
-                <div className="entry-section-heading">
-                  <span className="section-number">
-                    {String(index + 1).padStart(2, "0")}
+                <div className="ocr-section-heading">
+                  <span className="ocr-section-number">
+                    {String(index + (estimatedFields.length > 0 ? 3 : 2)).padStart(2, "0")}
                   </span>
                   <h2>{section.title}</h2>
                 </div>
@@ -2981,90 +4180,76 @@ function DocumentExtractionPage({
                       field={field}
                       value={formValues[field.name] ?? ""}
                       onChange={handleFieldChange}
+                      facilities={facilities}
+                      selectedFacilityId={selectedFacilityId}
+                      isLoadingFacilities={isLoadingFacilities}
                     />
                   ))}
                 </div>
               </section>
             ))}
+          </div>
 
-            <div className="document-extraction-footer">
-              <button
-                type="button"
-                className="view-extracted-text-button"
-                onClick={() => setShowExtractedText((current) => !current)}
-                aria-expanded={showExtractedText}
-              >
-                <FileText size={17} />
-                {showExtractedText ? "Hide Extracted Text" : "View Extracted Text"}
+          <div className="document-extraction-footer ocr-redesign-footer">
+            <button
+              type="button"
+              className="view-extracted-text-button"
+              onClick={() => setShowExtractedText((current) => !current)}
+              aria-expanded={showExtractedText}
+            >
+              <FileText size={16} />
+              {showExtractedText ? "Hide Extracted Text" : "View Extracted Text"}
+            </button>
+
+            <div className="ocr-footer-actions">
+              <button type="submit" className="entry-save-button" disabled={isSaving}>
+                <CheckCircle2 size={16} />
+                {isSaving ? "Saving..." : "Approve & Save Bill"}
               </button>
+            </div>
+          </div>
 
-              {documentId && (
+          {showExtractedText && (
+            <div className="extracted-text-panel">
+              <div className="extracted-text-heading">
+                <strong>OCR and Translation Results</strong>
+                <span>Original text / English translation</span>
+              </div>
+              <pre>{extractedText}</pre>
+            </div>
+          )}
+
+          {showPreview && previewUrl && (
+            <div className="extracted-text-panel">
+              <div className="extracted-text-heading">
+                <strong>Original Uploaded Document</strong>
                 <button
                   type="button"
                   className="view-extracted-text-button"
-                  onClick={handlePreview}
+                  onClick={() => setShowPreview(false)}
                 >
-                  <FileText size={17} />
-                  Preview Original
+                  Close Preview
                 </button>
+              </div>
+              {selectedFile?.type === "application/pdf" ? (
+                <iframe title="Original document preview" src={previewUrl} style={{ width: "100%", minHeight: "600px", border: 0 }} />
+              ) : (
+                <img src={previewUrl} alt="Original uploaded document" style={{ display: "block", maxWidth: "100%", maxHeight: "700px", margin: "0 auto" }} />
               )}
-
-              <button type="submit" className="entry-save-button">
-                <Save size={17} />
-                Save Entry
-              </button>
             </div>
-
-            {showExtractedText && (
-              <div className="extracted-text-panel">
-                <div className="extracted-text-heading">
-                  <strong>OCR and Translation Results</strong>
-                  <span>Original text / English translation</span>
-                </div>
-                <pre>{extractedText}</pre>
-              </div>
-            )}
-
-            {showPreview && previewUrl && (
-              <div className="extracted-text-panel">
-                <div className="extracted-text-heading">
-                  <strong>Original Uploaded Document</strong>
-                  <button
-                    type="button"
-                    className="view-extracted-text-button"
-                    onClick={() => setShowPreview(false)}
-                  >
-                    Close Preview
-                  </button>
-                </div>
-                {selectedFile?.type === "application/pdf" ? (
-                  <iframe
-                    title="Original document preview"
-                    src={previewUrl}
-                    style={{ width: "100%", minHeight: "600px", border: 0 }}
-                  />
-                ) : (
-                  <img
-                    src={previewUrl}
-                    alt="Original uploaded document"
-                    style={{ display: "block", maxWidth: "100%", maxHeight: "700px", margin: "0 auto" }}
-                  />
-                )}
-              </div>
-            )}
-          </form>
-        ) : (
-          <div className="extraction-empty-state">
-            <ScanLine size={35} />
-            <strong>{isProcessing ? "Processing your document" : "Ready to extract your document"}</strong>
-            <p>
-              {isProcessing
-                ? "The document is being uploaded and processed by the EnergyLens OCR service."
-                : "Select a facility and form type, then click Extract & Fill Form to process your document."}
-            </p>
-          </div>
-        )}
-      </div>
+          )}
+        </form>
+      ) : (
+        <div className="ocr-redesign-empty ocr-redesign-card">
+          <div className="ocr-empty-icon"><ScanLine size={26} /></div>
+          <strong>{isProcessing ? "Processing your document" : "Ready to extract your document"}</strong>
+          <p>
+            {isProcessing
+              ? "The document is being uploaded and processed by the EnergyLens OCR service."
+              : "Select a facility and form type, then click Extract & Fill Form to populate the review form."}
+          </p>
+        </div>
+      )}
     </section>
   );
 }
@@ -3123,6 +4308,8 @@ const handleLogout = async () => {
     setActivePage("Home");
     setActiveNav("Home");
     setSelectedFile(null);
+    setEditingRecord(null);
+    setReportHistory([]);
     setNotice("");
   } catch (error) {
     console.error("Logout failed:", error);
@@ -3134,6 +4321,9 @@ const handleLogout = async () => {
 
   const [currentUser, setCurrentUser] = useState(null);
   const [isAuthLoading, setIsAuthLoading] = useState(true);
+  const [editingRecord, setEditingRecord] = useState(null);
+  const [reportHistory, setReportHistory] = useState([]);
+  const [loadedRecordsKey, setLoadedRecordsKey] = useState("");
 
   const [activePage, setActivePage] = useState("Home");
   const [activeNav, setActiveNav] = useState("Home");
@@ -3147,6 +4337,9 @@ const handleLogout = async () => {
   const [isDragging, setIsDragging] = useState(false);
 
   const [notice, setNotice] = useState("");
+  const [firestoreRecords, setFirestoreRecords] = useState([]);
+  const [isLoadingRecords, setIsLoadingRecords] = useState(false);
+  const [recordsError, setRecordsError] = useState("");
 
   // LOAD FACILITIES AVAILABLE TO THE SIGNED-IN USER
   useEffect(() => {
@@ -3194,6 +4387,132 @@ const handleLogout = async () => {
       isMounted = false;
     };
   }, [currentUser]);
+  // LOAD RECORDS FROM FIRESTORE FOR THE SELECTED CATEGORY
+  useEffect(() => {
+    let isMounted = true;
+
+    const loadRecords = async () => {
+      const config = recordPageConfigs[activePage];
+      const requestKey = `${currentUser?.uid || ""}:${activePage}`;
+      setLoadedRecordsKey("");
+      setFirestoreRecords([]);
+
+      if (!currentUser || currentUser.role !== "staff" || !config) {
+        setFirestoreRecords([]);
+        setRecordsError("");
+        setIsLoadingRecords(false);
+        return;
+      }
+
+      if (isLoadingFacilities) return;
+
+      if (!facilities.length) {
+        setFirestoreRecords([]);
+        setRecordsError("No facilities are assigned to this account.");
+        setLoadedRecordsKey(requestKey);
+        setIsLoadingRecords(false);
+        return;
+      }
+
+      const loaders = {
+        "Energy Data Entry": getEnergyRecords,
+        "Cost Data Entry": getCostRecords,
+        "Operational Data Entry": getOperationalRecords,
+        "Equipment Registration": getEquipmentByFacility,
+        "Environmental Data Entry": getEnvironmentalRecords,
+      };
+      const loadCategory = loaders[config.entryTitle];
+
+      if (!loadCategory) {
+        setFirestoreRecords([]);
+        setRecordsError("Unsupported record category.");
+        setLoadedRecordsKey(requestKey);
+        setIsLoadingRecords(false);
+        return;
+      }
+
+      setIsLoadingRecords(true);
+      setRecordsError("");
+
+      try {
+        const groups = await Promise.all(
+          facilities.filter((facility) => (currentUser.facilityIds || []).some((id) => String(id) === String(facility.facilityId))).map(async (facility) => {
+            const facilityId = facility.facilityId;
+            if (!facilityId) return [];
+
+            const rows = await loadCategory(facilityId);
+            const facilityName = facility.facilityName || facility.name || facilityId;
+
+            return (Array.isArray(rows) ? rows : []).map((record) => {
+              const normalized = {
+                ...record,
+                facility: facilityName,
+                facility_id: record.facility_id || facilityId,
+                savedAt: record.created_at || record.createdAt || record.updated_at || null,
+              };
+
+              if (config.entryTitle === "Energy Data Entry") {
+                normalized.consumption = record.electricity_consumption_kwh ?? record.consumption ?? "";
+                normalized.consumption_unit = record.consumption_unit || "kWh";
+              }
+
+              if (config.entryTitle === "Cost Data Entry") {
+                normalized.amount = record.amount ?? record.electricity_cost ?? record.total_amount ?? "";
+                normalized.total_amount = record.total_amount ?? record.electricity_cost ?? "";
+                normalized.billing_start = record.billing_start || record.billing_period_start || "";
+                normalized.billing_end = record.billing_end || record.billing_period_end || record.record_date || "";
+              }
+
+              if (config.entryTitle === "Equipment Registration") {
+                normalized.equipment_id = record.equipment_id || record.equipment_code || record.id || "";
+                normalized.rated_capacity_display = record.rated_capacity == null || record.rated_capacity === ""
+                  ? "—"
+                  : `${record.rated_capacity}${record.capacity_unit ? ` ${record.capacity_unit}` : ""}`;
+                normalized.installation_date = record.installation_date || "";
+              }
+
+              if (config.entryTitle === "Environmental Data Entry") {
+                normalized.record_date = record.record_date || record.timestamp || null;
+              }
+
+              return normalized;
+            });
+          })
+        );
+
+        if (isMounted) {
+          const allRecords = groups.flat();
+          allRecords.sort((a, b) => {
+            const getMillis = (value) => {
+              if (value?.toMillis) return value.toMillis();
+              if (value?.toDate) return value.toDate().getTime();
+              if (value instanceof Date) return value.getTime();
+              const parsed = value ? new Date(value).getTime() : 0;
+              return Number.isNaN(parsed) ? 0 : parsed;
+            };
+            return getMillis(b.record_date || b.billing_end || b.installation_date) -
+              getMillis(a.record_date || a.billing_end || a.installation_date);
+          });
+          setFirestoreRecords(allRecords);
+          setLoadedRecordsKey(requestKey);
+        }
+      } catch (error) {
+        console.error("Firestore record loading failed:", error);
+        if (isMounted) {
+          setFirestoreRecords([]);
+          setRecordsError(error?.message || "Unable to load records from Firestore. Check your Firestore permissions.");
+          setLoadedRecordsKey(requestKey);
+        }
+      } finally {
+        if (isMounted) setIsLoadingRecords(false);
+      }
+    };
+
+    loadRecords();
+    return () => {
+      isMounted = false;
+    };
+  }, [currentUser, activePage, facilities, isLoadingFacilities]);
 
   // RESTORE FIREBASE AUTHENTICATION SESSION
 useEffect(() => {
@@ -3203,6 +4522,8 @@ useEffect(() => {
     if (!authUser) {
       if (isMounted) {
         setCurrentUser(null);
+        setReportHistory([]);
+        setEditingRecord(null);
         setIsAuthLoading(false);
       }
       return;
@@ -3260,10 +4581,7 @@ useEffect(() => {
   };
 }, []);
 
-  // Temporary frontend records.
-
-  // These are NOT saved to Firebase yet.
-
+  // Legacy local records are retained for the existing Manager dashboard.
   const [savedRecords, setSavedRecords] = useState(() => {
 
   try {
@@ -3403,6 +4721,8 @@ useEffect(() => {
 
   };
 
+  const normalizeRoleForApp = (role) => String(role || "").trim().toLowerCase();
+
   // ========================================
 
   // FEATURE NAVIGATION
@@ -3410,7 +4730,7 @@ useEffect(() => {
   // ========================================
 
   const handleFeatureClick = (feature) => {
-
+    setEditingRecord(null);
     setActivePage(feature);
 
     setActiveNav("Home");
@@ -3429,16 +4749,16 @@ useEffect(() => {
 
     }
 
+    setEditingRecord(null);
     setActiveNav(page);
-
-    setActivePage(page);
+    setActivePage(page === "Data Records" ? "Energy Records" : page);
 
     setNotice("");
 
   };
 
   const handleBackHome = () => {
-
+    setEditingRecord(null);
     setActivePage("Home");
 
     setActiveNav("Home");
@@ -3455,19 +4775,206 @@ useEffect(() => {
 
   const handleSaveEntry = async (title, values) => {
     try {
-      // Monthly electricity bills use the real Firestore workflow.
+      const editingId = editingRecord?.id || editingRecord?.firestore_id ||
+        editingRecord?.energy_id || editingRecord?.cost_id ||
+        editingRecord?.operation_id || editingRecord?.equipment_doc_id ||
+        editingRecord?.environmental_id;
+
+      if (editingRecord && !editingId) {
+        throw new Error("The selected record does not contain a valid Firestore document ID.");
+      }
+
+      if (editingRecord && title === "Energy Data Entry") {
+        await updateEnergyRecord(editingId, {
+          facility_id: values.facility,
+          record_date: values.record_date,
+          meter_number: values.meter_number || "",
+          energy_source: values.energy_source || "",
+          meter_type: values.meter_type || "",
+          electricity_consumption_kwh: values.consumption,
+          consumption_unit: values.consumption_unit || "kWh",
+          peak_consumption: values.peak_consumption,
+          off_peak_consumption: values.off_peak_consumption,
+          peak_demand_kw: values.demand,
+          demand_unit: values.demand_unit || "kW",
+          energy_use_intensity: editingRecord.energy_use_intensity ?? values.energy_use_intensity ?? 0,
+          historical_consumption: editingRecord.historical_consumption ?? values.historical_consumption ?? 0,
+          remarks: values.remarks || "",
+        }, currentUser);
+        setNotice("Energy record updated successfully.");
+        setEditingRecord(null);
+        setActivePage("Energy Records");
+        setActiveNav("Home");
+        return true;
+      }
+
+      if (editingRecord && title === "Operational Data Entry") {
+        await updateOperationalRecord(editingId, {
+          facility_id: values.facility,
+          record_date: values.record_date,
+          department: values.department || "",
+          activity: values.activity || "",
+          reference_code: values.reference_code || "",
+          metric_name: values.metric_name || "",
+          metric_value: values.metric_value,
+          unit: values.unit || "",
+          reporting_period: values.reporting_period || "",
+          remarks: values.remarks || "",
+          operating_hours: editingRecord.operating_hours ?? 0,
+          occupancy: editingRecord.occupancy ?? 0,
+          utilization_rate: editingRecord.utilization_rate ?? 0,
+        }, currentUser);
+        setNotice("Operational record updated successfully.");
+        setEditingRecord(null);
+        setActivePage("Operational Records");
+        setActiveNav("Home");
+        return true;
+      }
+
+      if (editingRecord && title === "Cost Data Entry") {
+        await updateCostRecord(editingId, {
+          facility_id: values.facility,
+          record_date: values.billing_end || values.billing_start || editingRecord.record_date,
+          billing_start: values.billing_start || null,
+          billing_end: values.billing_end || null,
+          cost_category: values.cost_category || "Other",
+          invoice_reference: values.invoice_reference || "",
+          electricity_consumption_kwh: values.consumption,
+          amount: values.amount,
+          tax_amount: values.tax_amount,
+          total_amount: values.total_amount || values.amount,
+          electricity_cost: values.total_amount || values.amount || editingRecord.electricity_cost,
+          currency: values.currency || "MYR",
+          remarks: values.remarks || "",
+          energy_id: editingRecord.energy_id || null,
+        }, currentUser);
+        setNotice("Cost record updated successfully.");
+        setEditingRecord(null);
+        setActivePage("Cost Records");
+        setActiveNav("Home");
+        return true;
+      }
+
+      if (editingRecord && title === "Equipment Registration") {
+        const equipmentData = { ...values, facility_id: values.facility || values.facility_id };
+        delete equipmentData.facility;
+        await updateEquipment(editingId, equipmentData, currentUser);
+        setNotice(`Equipment updated successfully: ${values.equipment_name || "record"}.`);
+        setEditingRecord(null);
+        setActivePage("Equipment Records");
+        setActiveNav("Home");
+        return true;
+      }
+
+      if (editingRecord && title === "Environmental Data Entry") {
+        await updateEnvironmentalRecord(editingId, {
+          facility_id: values.facility,
+          record_date: values.record_date,
+          weather_condition: values.weather_condition || "",
+          temperature: values.temperature,
+          humidity: values.humidity,
+          rainfall: values.rainfall,
+          solar_radiation: values.solar_radiation,
+          indicator: values.indicator || editingRecord.indicator || "",
+          emission_scope: values.emission_scope || editingRecord.emission_scope || "",
+          reference_code: values.reference_code || editingRecord.reference_code || "",
+          measured_value: values.measured_value ?? editingRecord.measured_value,
+          unit: values.unit || editingRecord.unit || "",
+          emission_factor: values.emission_factor ?? editingRecord.emission_factor,
+          reporting_period: values.reporting_period || editingRecord.reporting_period || "",
+          remarks: values.remarks || "",
+        }, currentUser);
+        setNotice("Environmental record updated successfully.");
+        setEditingRecord(null);
+        setActivePage("Environmental Records");
+        setActiveNav("Home");
+        return true;
+      }
+
+      // Manual Energy Data Entry: save directly to Firestore.
+      if (title === "Energy Data Entry") {
+        const result = await createManualEnergyRecord(
+          {
+            facility_id: values.facility,
+            record_date: values.record_date,
+            meter_number: values.meter_number,
+            energy_source: values.energy_source,
+            meter_type: values.meter_type,
+            consumption: values.consumption,
+            consumption_unit: values.consumption_unit,
+            peak_consumption: values.peak_consumption,
+            off_peak_consumption: values.off_peak_consumption,
+            demand: values.demand,
+            demand_unit: values.demand_unit,
+            remarks: values.remarks,
+          },
+          currentUser
+        );
+
+        setNotice(
+          `Energy record saved successfully! Energy ID: ${result.energy_id}`
+        );
+
+        setActivePage("Home");
+        setActiveNav("Home");
+
+        return true;
+      }
+
+      // ========================================
+      // OPERATIONAL DATA ENTRY - FIRESTORE
+      // ========================================
+
+      if (title === "Operational Data Entry") {
+
+        const operationId = await createOperationalRecord(
+          {
+            facility_id: values.facility,
+            record_date: values.record_date || null,
+            department: values.department || "",
+            activity: values.activity || "",
+            reference_code: values.reference_code || "",
+            metric_name: values.metric_name || "",
+            metric_value: values.metric_value,
+            unit: values.unit || "",
+            reporting_period: values.reporting_period || "",
+            remarks: values.remarks || "",
+          },
+          currentUser
+        );
+
+        setNotice(
+          `Operational record saved successfully! Record ID: ${operationId}`
+        );
+
+        setActivePage("Home");
+        setActiveNav("Home");
+
+        return true;
+      }
+
+
+      // ========================================
+      // MONTHLY ELECTRICITY BILL WORKFLOW
+      // ========================================
+
       if (
         title === "Cost Data Entry" &&
         values.cost_category === "Electricity"
       ) {
+        const requestedFacilityId = values.facility || selectedFacilityId;
+
         const selectedFacility =
-          facilities.find((facility) =>
-            facility.facilityId === selectedFacilityId
+          facilities.find(
+            (facility) =>
+              String(facility.facilityId) === String(requestedFacilityId)
           ) ||
-          facilities.find((facility) =>
-            String(facility.facilityName || facility.name || "")
-              .trim()
-              .toLowerCase() === String(values.facility || "").trim().toLowerCase()
+          facilities.find(
+            (facility) =>
+              String(facility.facilityName || facility.name || "")
+                .trim()
+                .toLowerCase() ===
+              String(values.facility || "").trim().toLowerCase()
           );
 
         if (!selectedFacility?.facilityId) {
@@ -3476,43 +4983,180 @@ useEffect(() => {
           );
         }
 
+        const electricityCost =
+          values.total_amount !== "" &&
+          values.total_amount !== undefined &&
+          values.total_amount !== null
+            ? values.total_amount
+            : values.amount !== "" &&
+              values.amount !== undefined &&
+              values.amount !== null
+              ? values.amount
+              : values.electricity_cost;
+
+        const consumption = Number(values.consumption);
+        const cost = Number(electricityCost);
+
+        const validDate = (value) =>
+          value && !Number.isNaN(new Date(value).getTime());
+
+        // Check essential information.
+        const hasCompleteInformation =
+          validDate(values.billing_start) &&
+          validDate(values.billing_end) &&
+          new Date(values.billing_start) <=
+            new Date(values.billing_end) &&
+
+          values.consumption !== "" &&
+          values.consumption !== null &&
+          values.consumption !== undefined &&
+          Number.isFinite(consumption) &&
+          consumption > 0 &&
+
+          electricityCost !== "" &&
+          electricityCost !== null &&
+          electricityCost !== undefined &&
+          Number.isFinite(cost) &&
+          cost > 0;
+
+        const monthlyBillData = {
+          facility_id: selectedFacility.facilityId,
+          billing_frequency: "monthly",
+
+          billing_start: values.billing_start || null,
+          billing_end: values.billing_end || null,
+
+          electricity_consumption_kwh:
+            values.consumption,
+
+          peak_demand_kw:
+            values.demand,
+
+          energy_use_intensity:
+            values.energy_use_intensity,
+
+          historical_consumption:
+            values.historical_consumption,
+
+          electricity_cost: electricityCost,
+
+          amount: values.amount,
+          tax_amount: values.tax_amount,
+          total_amount: values.total_amount,
+
+          currency: values.currency || "MYR",
+
+          invoice_reference:
+            values.invoice_reference,
+
+          remarks: values.remarks,
+
+          approved_estimates:
+            values.approved_estimates || {},
+
+          estimation_metadata:
+            values.estimation_metadata || [],
+
+          ocr_document_id:
+            values.ocr_document_id || "",
+        };
+
+        // ========================================
+        // CASE 1: INCOMPLETE BILL -> SAVE DRAFT
+        // ========================================
+
+        if (!hasCompleteInformation) {
+          const result = await saveMonthlyBillDraft(
+            monthlyBillData,
+            currentUser
+          );
+
+          setNotice(
+            "Monthly electricity bill saved as a draft. Staff can complete the missing information later."
+          );
+
+          setActivePage("Home");
+          setActiveNav("Home");
+
+          return true;
+        }
+
+        // ========================================
+        // CASE 2: COMPLETE BILL -> SAVE RECORDS
+        // ========================================
+
         const result = await createMonthlyBillRecords(
-          {
-            facility_id: selectedFacility.facilityId,
-            billing_frequency: "monthly",
-            billing_start: values.billing_start,
-            billing_end: values.billing_end,
-            electricity_consumption_kwh: values.consumption,
-            peak_demand_kw: values.demand,
-            energy_use_intensity: values.energy_use_intensity,
-            historical_consumption: values.historical_consumption,
-            electricity_cost:
-              values.total_amount !== "" &&
-              values.total_amount !== undefined
-                ? values.total_amount
-                : values.amount,
-            amount: values.amount,
-            tax_amount: values.tax_amount,
-            total_amount: values.total_amount,
-            currency: values.currency,
-            invoice_reference: values.invoice_reference,
-            remarks: values.remarks,
-            approved_estimates: values.approved_estimates || {},
-            estimation_metadata: values.estimation_metadata || [],
-            ocr_document_id: values.ocr_document_id || "",
-          },
+          monthlyBillData,
           currentUser
         );
 
         setNotice(
-          `Monthly electricity bill saved to Firestore. Energy ID: ${result.energy_id}; Cost ID: ${result.cost_id}.`
+          `Monthly electricity bill saved successfully! Energy ID: ${result.energy_id}; Cost ID: ${result.cost_id}.`
         );
+
+        setActivePage("Home");
+        setActiveNav("Home");
+
+        return true;
+      }
+
+
+      // Save non-electricity cost records to the existing cost_data collection.
+      if (title === "Cost Data Entry") {
+        const costId = await createCostRecord({
+          facility_id: values.facility,
+          record_date: values.billing_end || values.billing_start,
+          billing_start: values.billing_start || null,
+          billing_end: values.billing_end || null,
+          cost_category: values.cost_category || "Other",
+          invoice_reference: values.invoice_reference || "",
+          electricity_consumption_kwh: values.consumption,
+          amount: values.amount,
+          tax_amount: values.tax_amount,
+          total_amount: values.total_amount || values.amount,
+          currency: values.currency || "MYR",
+          remarks: values.remarks || "",
+        }, currentUser);
+        setNotice(`Cost record saved successfully! Record ID: ${costId}`);
         setActivePage("Home");
         setActiveNav("Home");
         return true;
       }
 
-      // Preserve the existing demo behaviour for other entry categories.
+      // Save equipment registrations to the existing equipment collection.
+      if (title === "Equipment Registration") {
+        const equipmentData = {
+          ...values,
+          facility_id: values.facility || values.facility_id,
+        };
+        delete equipmentData.facility;
+
+        const equipmentId = await createEquipment(equipmentData, currentUser);
+        setNotice(`Equipment registered successfully! Record ID: ${equipmentId}`);
+        setActivePage("Home");
+        setActiveNav("Home");
+        return true;
+      }
+
+      // Save environmental measurements to the existing environmental_data collection.
+      if (title === "Environmental Data Entry") {
+        const environmentalId = await createEnvironmentalRecord({
+          facility_id: values.facility,
+          record_date: values.record_date,
+          weather_condition: values.weather_condition || "",
+          temperature: values.temperature,
+          humidity: values.humidity,
+          rainfall: values.rainfall,
+          solar_radiation: values.solar_radiation,
+          remarks: values.remarks || "",
+        }, currentUser);
+        setNotice(`Environmental record saved successfully! Record ID: ${environmentalId}`);
+        setActivePage("Home");
+        setActiveNav("Home");
+        return true;
+      }
+
+      // Preserve the existing demo behaviour only for categories not connected to a service.
       const newRecord = {
         id: Date.now(),
         ...values,
@@ -3533,7 +5177,45 @@ useEffect(() => {
       return true;
     } catch (error) {
       console.error("Unable to save EnergyLens entry:", error);
-      setNotice(error?.message || "Unable to save the record.");
+
+      const errorMessage = error?.message || "";
+      const errorCode = error?.code || "";
+
+      let friendlyMessage;
+
+      // Firebase permission errors
+      if (
+        errorCode === "permission-denied" ||
+        /missing or insufficient permissions/i.test(errorMessage)
+      ) {
+        friendlyMessage =
+          "Unable to save your entry. Your account does not currently have permission to perform this action. Please contact your system administrator. Your information has not been saved.";
+      }
+
+      // Electricity consumption validation
+      else if (
+        /consumption must be greater than zero/i.test(errorMessage)
+      ) {
+        friendlyMessage =
+          "Electricity consumption is missing or invalid. Please enter a value greater than zero kWh. If this information is unavailable on the bill, save it as a draft instead.";
+      }
+
+      // Other required-field validation
+      else if (
+        /is required|must be a valid|is invalid/i.test(errorMessage)
+      ) {
+        friendlyMessage =
+          `Please check your information: ${errorMessage}`;
+      }
+
+      // Other errors
+      else {
+        friendlyMessage =
+          "We couldn't save your entry. Please check your information and try again. If the problem continues, contact your system administrator.";
+      }
+
+      setNotice(friendlyMessage);
+
       return false;
     }
   };
@@ -3550,7 +5232,8 @@ useEffect(() => {
       return;
     }
     setNotice("");
-    setActiveNav("Home");
+    setActiveNav("Document Extraction");
+
     setActivePage("Document Extraction");
   };
 
@@ -3708,11 +5391,10 @@ if (currentUser.role === "stakeholder") {
       {/* SIDEBAR */}
 
       <Sidebar
-
-        activeNav={activeNav}
-
+        activeNav={currentRecordConfig ? "Data Records" : activePage === "Document Extraction" || activePage === "Reports" ? activePage : activeNav}
         onNavigate={handleNavigation}
-
+        user={currentUser}
+        onLogout={handleLogout}
       />
 
       <main className="main-content">
@@ -3721,18 +5403,13 @@ if (currentUser.role === "stakeholder") {
 
         <header className="top-header">
 
-          <div className="welcome-section">
-
-            <h1>
-  Welcome, {currentUser?.displayName || "Staff"}!
-</h1>
-
-            <p>Your workspace is ready.</p>
-
+          <div className="staff-topbar-left"><div>
+            <span>EnergyLens / Staff</span>
+            <strong>{activePage}</strong>
           </div>
-
+        </div>
           <div className="header-actions">
-
+            <ThemeToggle user={currentUser} />
             <button
 
               type="button"
@@ -3786,6 +5463,7 @@ if (currentUser.role === "stakeholder") {
                     type="button"
                     role="menuitem"
                     onClick={() => {
+                      setEditingRecord(null);
                       setActivePage("My Profile");
                       setActiveNav("Home");
                       setNotice("");
@@ -3818,6 +5496,23 @@ if (currentUser.role === "stakeholder") {
         </header>
 
         {/* HOME DASHBOARD */}
+                {/* STAFF WELCOME SECTION */}
+
+        {activePage === "Home" && (
+          <section className="staff-welcome">
+            <span className="staff-workspace-label">
+              STAFF WORKSPACE
+            </span>
+
+            <h1>
+              Welcome, {(currentUser?.displayName || "Staff").toUpperCase()}
+            </h1>
+
+            <p>
+              Manage facility data and maintain energy records.
+            </p>
+          </section>
+        )}
 
         {activePage === "Home" ? (
 
@@ -3913,7 +5608,7 @@ if (currentUser.role === "stakeholder") {
 
                   <p className="upload-hint">
 
-                    PDF, JPG, JPEG and PNG · Maximum 8 MB
+                    PDF, JPG, JPEG and PNG · Maximum 20 MB
 
                   </p>
 
@@ -4048,6 +5743,7 @@ if (currentUser.role === "stakeholder") {
         ) : activePage === "Document Extraction" ? (
 
           <DocumentExtractionPage
+            onSelectFile={selectFile}
             selectedFile={selectedFile}
             currentUser={currentUser}
             facilities={facilities}
@@ -4058,6 +5754,15 @@ if (currentUser.role === "stakeholder") {
             onSave={handleSaveEntry}
           />
 
+        ) : activePage === "Reports" ? (
+          <StaffReportsPage key={currentUser.uid}
+            facilities={facilities}
+            isLoadingFacilities={isLoadingFacilities}
+            currentUser={currentUser}
+            onBack={handleBackHome}
+            history={reportHistory}
+            setHistory={setReportHistory}
+          />
         ) : activePage === "My Profile" ? (
 
           <ProfilePage
@@ -4069,31 +5774,59 @@ if (currentUser.role === "stakeholder") {
         ) : currentEntryConfig ? (
 
           <EntryPage
-
             key={activePage}
-
             config={currentEntryConfig}
-
-            onBack={handleBackHome}
-
+            onDashboard={handleBackHome}
+            onBack={() => {
+              if (editingRecord) {
+                const returnPage = Object.values(recordPageConfigs).find((item) => item.entryTitle === activePage)?.title;
+                setEditingRecord(null);
+                setActivePage(returnPage || "Home");
+                setActiveNav("Home");
+                setNotice("");
+              } else {
+                handleBackHome();
+              }
+            }}
             onSave={handleSaveEntry}
-
+            initialValues={editingRecord || null}
             savedCount={(savedRecords[activePage] || []).length}
-
+            facilities={facilities}
+            isLoadingFacilities={isLoadingFacilities}
+            selectedFacilityId={selectedFacilityId}
           />
 
         ) : currentRecordConfig ? (
 
           <RecordPage
-
             key={activePage}
-
             config={currentRecordConfig}
-
-            records={savedRecords[currentRecordConfig.entryTitle] || []}
-
+            records={loadedRecordsKey === `${currentUser.uid}:${activePage}` ? firestoreRecords : []}
+            isLoading={isLoadingFacilities || isLoadingRecords || loadedRecordsKey !== `${currentUser.uid}:${activePage}`}
+            error={loadedRecordsKey === `${currentUser.uid}:${activePage}` ? recordsError : ""}
             onBack={handleBackHome}
+            onCategoryChange={(title) => {
+              setEditingRecord(null);
+              setActivePage(title);
+              setActiveNav("Data Records");
+              setNotice("");
+            }}
+            onAdd={() => {
+              setEditingRecord(null);
+              setActivePage(currentRecordConfig.entryTitle);
+              setActiveNav("Data Records");
+              setNotice("");
+            }}
+            onEdit={(record) => {
 
+              setEditingRecord(
+                prepareRecordForEntry(record, currentRecordConfig)
+              );
+
+              setActivePage(currentRecordConfig.entryTitle);
+              setActiveNav("Data Records");
+              setNotice("");
+            }}
           />
 
         ) : (
@@ -4108,40 +5841,41 @@ if (currentUser.role === "stakeholder") {
 
         )}
 
-        {/* NOTIFICATION */}
+        
+        {/* USER-FRIENDLY NOTIFICATION */}
 
         {notice && (
+          <div
+            className={`notice-message ${
+              /unable|couldn't|missing|invalid|please check|not saved|permission/i.test(notice)
+                ? "notice-error"
+                : "notice-success"
+            }`}
+            role="status"
+            aria-live="polite"
+          >
+            <span className="notice-message-icon">
+              {/unable|couldn't|missing|invalid|please check|not saved|permission/i.test(notice)
+                ? "!"
+                : "✓"}
+            </span>
 
-          <div className="notice-message" role="status">
-
-            <CheckCircle2 size={17} />
-
-            <span>{notice}</span>
+            <span className="notice-message-text">
+              {notice}
+            </span>
 
             <button
-
               type="button"
-
               onClick={() => setNotice("")}
-
-              aria-label="Dismiss message"
-
+              aria-label="Dismiss notification"
             >
-
-              <X size={16} />
-
+              <X size={17} />
             </button>
-
           </div>
-
         )}
-
       </main>
-
     </div>
-
   );
-
 }
 
 export default App;
