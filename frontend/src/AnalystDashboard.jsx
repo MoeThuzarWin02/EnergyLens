@@ -12,14 +12,10 @@ import {
   CheckCircle2,
   ChevronRight,
   ChevronDown,
-  Clock3,
-  FileSearch,
-  FileText,
   Gauge,
   LayoutDashboard,
   LogOut,
   Menu,
-  Search,
   ShieldCheck,
   SlidersHorizontal,
   TrendingUp,
@@ -71,32 +67,6 @@ import {
 } from "./services/simulationService";
 import RatingBadge from "./components/RatingBadge";
 
-
-// -------------------------------------
-// Replace with Firebase/backend results
-// -------------------------------------
-
-
-const INITIAL_OCR_ITEMS = [
-  {
-    id: 1,
-    document: "Electricity_Bill_January.pdf",
-    facility: "Main Administration Building",
-    date: "2026-01-31",
-    status: "Pending",
-    energy: "4,250 kWh",
-    cost: "RM 2,125.00",
-  },
-  {
-    id: 2,
-    document: "Electricity_Bill_February.pdf",
-    facility: "Engineering Block",
-    date: "2026-02-28",
-    status: "Pending",
-    energy: "3,800 kWh",
-    cost: "RM 1,900.00",
-  },
-];
 
 // -------------------------------------
 // NAVIGATION
@@ -197,65 +167,6 @@ const chartData = sourceChartData
       Number.isFinite(point.plotX) &&
       Number.isFinite(point.plotY)
   );
-
-  // DEBUG: Find extreme PCA scatter observations
-if (plotMode === "hourly") {
-  const extremePoints = chartData.filter(
-    (point) => Math.abs(point.plotX) > 10
-  );
-
-  console.log(
-    "========== PCA EXTREME SCATTER POINTS =========="
-  );
-
-  console.table(
-    extremePoints.map((point) => ({
-      facilityId: point.facilityId,
-      PC1: point.plotX,
-      PC2: point.plotY,
-
-      consumption:
-        point.electricityConsumption ??
-        point.electricity_consumption_kwh,
-
-      electricityCost:
-        point.electricityCost ??
-        point.electricity_cost,
-
-      costPerKwh:
-        point.costPerKwh ??
-        point.cost_per_kwh,
-    }))
-  );
-
-  console.log("Complete extreme records:", extremePoints);
-}
-
-  // ========== PCA EXPLORER DEBUG ==========
-
-const xValues = chartData.map(p => p.plotX);
-const yValues = chartData.map(p => p.plotY);
-
-console.log("PCA EXPLORER DEBUG:", {
-  mode: plotMode,
-  totalPoints: chartData.length,
-  xComponent,
-  yComponent,
-
-  minX: Math.min(...xValues),
-  maxX: Math.max(...xValues),
-
-  minY: Math.min(...yValues),
-  maxY: Math.max(...yValues),
-});
-
-console.table(
-  chartData.slice(0, 10).map(p => ({
-    facility: p.facilityId,
-    PC1: p.plotX,
-    PC2: p.plotY,
-  }))
-);
 
   const progressValue = Math.min(
     100,
@@ -738,10 +649,6 @@ export default function AnalystDashboard({ user, onLogout, onSavePhoto }) {
   const [simulationMonth, setSimulationMonth] =
     useState("");
 
-  const [ocrItems, setOcrItems] = useState(INITIAL_OCR_ITEMS);
-  const [searchTerm, setSearchTerm] = useState("");
-  const [notice, setNotice] = useState("");
-
   // Energy Predictions state
   const [predictions, setPredictions] = useState([]);
   const [predictionsLoading, setPredictionsLoading] = useState(true);
@@ -887,94 +794,6 @@ try {
     voltageScenario: topsisVoltageScenario,
   });
 
-
-// Inspect F006 original Firebase energy records
-const f006EnergyRecords = overviewData.energyRecords.filter(
-  (record) => getRecordFacilityId(record) === "F006"
-);
-
-console.log("========== F006 DATA INSPECTION ==========");
-
-console.log(
-  "F006 ENERGY RECORD COUNT:",
-  f006EnergyRecords.length
-);
-
-// Display actual Firebase field names
-console.log(
-  "F006 FIELD NAMES:",
-  f006EnergyRecords[0]
-    ? Object.keys(f006EnergyRecords[0])
-    : "No records found"
-);
-
-// Display the complete original document
-console.log("F006 SAMPLE RAW DOCUMENT:");
-
-console.dir(
-  f006EnergyRecords[0] ?? null,
-  { depth: null }
-);
-
-// Display the first 10 energy records
-console.log("F006 ENERGY RECORDS:");
-
-console.table(
-  f006EnergyRecords.slice(0, 10).map((record, index) => ({
-    Index: index,
-    RecordDate:
-      record.record_date ??
-      record.recordDate ??
-      record.timestamp ??
-      "",
-    EnergyKWh: record.electricity_consumption_kwh ?? null,
-    EstimatedPeakKW: record.estimated_peak_kw ?? null,
-    PeakDemandKW: record.peak_demand_kw ?? null,
-  }))
-);
-
-console.log("==========================================");
-
-
-  // Display all facility rankings
-
-  // Display all facility rankings
-  console.log("TOPSIS FACILITY RANKINGS:");
-
-  console.table(
-    result.rankings.map((item) => ({
-      Facility: item.facilityId,
-      Rank: item.rank,
-      RCI: item.rci,
-      PositiveDistance: item.positiveDistance,
-      NegativeDistance: item.negativeDistance,
-    }))
-  );
-
-  // Compare all eligible facilities
-  console.log("ALL FACILITY DECISION MATRIX:");
-
-  console.table(
-    result.decisionMatrix.map((item) => ({
-      Facility: item.facilityId,
-      EUI: item.eui_kwh_m2_year,
-      TariffCost: item.general_tariff_cost_rm_m2_year,
-      PeakDemand: item.peak_demand_kw_m2,
-    }))
-  );
-
-  // Display F006 TOPSIS details
-  const f006 = result.rankings.find(
-    (item) => item.facilityId === "F006"
-  );
-
-  console.log("F006 TOPSIS DETAILS:", f006);
-
-
-// Inspect one complete original record to identify its fields
-console.log("F006 SAMPLE RAW DOCUMENT:", f006EnergyRecords[0]);
-
-
   if (isMounted) {
     setTopsisData(result);
   }
@@ -1027,8 +846,6 @@ useEffect(() => {
 
       const result = await calculateEPI();
 
-      console.log("EPI CALCULATION RESULTS:", result);
-
       if (isMounted) {
         setEpiData(result);
       }
@@ -1073,30 +890,6 @@ useEffect(() => {
   limit: 10,
 });
 
-console.log("========== PREDICTION DEBUG ==========");
-
-console.log("Total prediction records:", data.length);
-
-const facilityBreakdown = data.reduce((result, item) => {
-  const facilityId = item.facility_id || "MISSING FACILITY ID";
-  result[facilityId] = (result[facilityId] || 0) + 1;
-  return result;
-}, {});
-
-console.table(
-  Object.entries(facilityBreakdown).map(
-    ([facilityId, count]) => ({
-      facilityId,
-      predictionRecords: count,
-    })
-  )
-);
-
-console.log("Sample prediction documents:", data.slice(0, 5));
-
-console.log("======================================");
-
-
         // Normalise common facility ID field names so filtering is consistent.
         const normalisedPredictions = (Array.isArray(data) ? data : []).map(
           (record) => ({
@@ -1119,16 +912,6 @@ console.log("======================================");
               .filter(Boolean)
           ),
         ].sort();
-
-        console.log("Prediction records loaded from Firestore:", {
-          totalRecords: sortedPredictions.length,
-          facilityIds: returnedFacilityIds,
-          recordsByFacility: sortedPredictions.reduce((counts, record) => {
-            const facilityId = record.facility_id || "MISSING FACILITY ID";
-            counts[facilityId] = (counts[facilityId] || 0) + 1;
-            return counts;
-          }, {}),
-        });
 
         if (isMounted) {
           setPredictions(sortedPredictions);
@@ -1184,15 +967,12 @@ useEffect(() => {
       setPcaLoading(true);
       setPcaError("");
 
-      console.log("PCA: Starting data retrieval...");
-
       const result = await getPCAResults();
 
       if (isMounted) {
         setPcaData(result);
         setPcaLoaded(true);
 
-        console.log("PCA: Results loaded successfully.");
       }
 
     } catch (error) {
@@ -1376,47 +1156,10 @@ const simulationChartData = useMemo(() => {
     user?.email?.split("@")[0] ||
     "Analyst";
 
-  const pendingOCR = ocrItems.filter(
-    (item) => item.status === "Pending"
-  ).length;
-
-  const filteredOCR = useMemo(() => {
-    return ocrItems.filter((item) => {
-      const search = searchTerm.toLowerCase();
-
-      return (
-        item.document.toLowerCase().includes(search) ||
-        item.facility.toLowerCase().includes(search)
-      );
-    });
-  }, [ocrItems, searchTerm]);
-
-  const estimatedSavings = (
-    45000 * simulationReduction / 100
-  ).toLocaleString("en-MY", {
-    maximumFractionDigits: 2,
-  });
-
   const handleNavigation = (page) => {
     setActivePage(page);
     setMobileMenuOpen(false);
     setIsProfileMenuOpen(false);
-    setNotice("");
-    setSearchTerm("");
-  };
-
-  const handleOCRStatus = (id, status) => {
-    setOcrItems((current) =>
-      current.map((item) =>
-        item.id === id ? { ...item, status } : item
-      )
-    );
-
-    setNotice(
-      status === "Reviewed"
-        ? "Document marked as reviewed."
-        : "Document flagged for correction."
-    );
   };
 
   // -------------------------------------
@@ -1493,7 +1236,7 @@ const simulationChartData = useMemo(() => {
             </div>
           ) : overviewError ? (
   <div className="analyst-empty" role="alert">
-    {overviewError.message || String(overviewError)}
+    {overviewError}
   </div>
           ) : monthlyEnergyData.length === 0 ? (
             <div className="analyst-empty">
@@ -1938,19 +1681,6 @@ const getFacilityLabel = (facilityId) => {
     ? `${name} (${facilityId})`
     : facilityId;
 };
-
-console.table(
-  (topsisData?.rankings ?? []).map((item) => ({
-    facilityId: item.facilityId,
-    facilityName: item.facilityName,
-    rci: item.rci,
-    isZero: Number(item.rci) === 0,
-    isMissing:
-      item.rci === null ||
-      item.rci === undefined ||
-      item.rci === ""
-  }))
-);
 
   const renderTOPSIS = () => (
   <>

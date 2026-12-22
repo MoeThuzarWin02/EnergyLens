@@ -132,42 +132,64 @@ function getMonthlyTariffCost(record) {
   );
 }
 
+
 function getPeakDemandKw(tariffRows, energyByFacility) {
-  // Prefer the estimated monthly peak supplied by the tariff dataset,
-  // if that field has been imported into tariff_data.
-  const tariffPeaks = tariffRows
+  const ABNORMAL_OCR_RECORD_ID = "xMbReWwiRWbofvSo7bck";
+
+  // 1. Exclude the abnormal OCR billing-period record.
+  const validEnergyRecords = (energyByFacility || []).filter(
+    (record) =>
+      record.energy_id !== ABNORMAL_OCR_RECORD_ID &&
+      record.id !== ABNORMAL_OCR_RECORD_ID
+  );
+
+  // 2. Prefer estimated peak demand from General tariff records.
+  const tariffPeaks = (tariffRows || [])
     .map((row) => asNumber(row.estimated_peak_kw))
     .filter((value) => value !== null && value > 0);
 
-  if (tariffPeaks.length) {
+  if (tariffPeaks.length > 0) {
     return {
       value: Math.max(...tariffPeaks),
       source: "estimated_peak_kw from General tariff records",
     };
   }
 
-  // The current hourly importer stores one-hour kWh readings.
-  // For a one-hour interval, kWh per interval is numerically equivalent
-  // to average kW during that interval, so the maximum is used as a proxy.
-  const hourlyRecords = energyByFacility;
-  const hourlyPeaks = hourlyRecords
+  // 3. Use explicitly recorded peak demand when available.
+  const recordedPeaks = validEnergyRecords
+    .map((record) => asNumber(record.peak_demand_kw))
+    .filter((value) => value !== null && value > 0);
+
+  if (recordedPeaks.length > 0) {
+    return {
+      value: Math.max(...recordedPeaks),
+      source: "recorded peak_demand_kw from energy records",
+    };
+  }
+
+  // 4. Restore the original hourly energy fallback.
+  // One-hour kWh readings can serve as average kW proxies.
+  const hourlyPeaks = validEnergyRecords
     .map((record) =>
       asNumber(
-        record.peak_demand_kw ??
         record.electricity_consumption_kwh ??
         record.facility_energy_kwh
       )
     )
     .filter((value) => value !== null && value > 0);
 
-  if (hourlyPeaks.length) {
+  if (hourlyPeaks.length > 0) {
     return {
       value: Math.max(...hourlyPeaks),
       source: "maximum hourly energy reading (kW proxy)",
     };
   }
 
-  return { value: null, source: null };
+  // 5. No valid peak-demand information.
+  return {
+    value: null,
+    source: null,
+  };
 }
 
 function calculateEntropyWeights(matrix, criteria) {
@@ -547,18 +569,28 @@ const monthlyRows = [...monthMap.values()].sort(
     });
   });
 
-  if (eligibleRows.length < 2) {
-    return {
-      rankings: [],
-      weights: [],
-      excludedFacilities,
-      eligibleFacilityCount: eligibleRows.length,
-      voltageScenario: selectedVoltage,
-      criteriaCount: 3,
-      period: null,
-      message: "At least two eligible facilities with complete data are required to calculate TOPSIS.",
-    };
-  }
+  
+if (eligibleRows.length < 2) {
+  return {
+    rankings: [],
+    decisionMatrix: [],
+    weights: [],
+    criteria: [],
+    excludedFacilities,
+    eligibleFacilityCount: eligibleRows.length,
+    voltageScenario: selectedVoltage,
+    criteriaCount: 3,
+    averageRCI: null,
+    bestFacility: null,
+    positiveIdeal: {},
+    negativeIdeal: {},
+    period: null,
+    message:
+      "At least two eligible facilities with complete data are required to calculate TOPSIS.",
+    methodology:
+      "Entropy weighting + vector-normalized TOPSIS; all three criteria are cost criteria (lower is better).",
+  };
+}
 
   const criteria = [
     {
