@@ -95,6 +95,18 @@ def translate_text(
         translated = text
         status = "review_required"
 
+    elif (
+        source_language in ("ms", "mixed")
+        and target_language == "en"
+        and os.getenv(
+            "OCR_TRANSLATION_MODE", "argos"
+        ).strip().lower() == "glossary"
+    ):
+        # Lightweight translation for limited-memory hosting.
+        # Avoid loading Argos Translate and PyTorch.
+        translated = apply_glossary(text)
+        status = "review_required"
+
     elif source_language == "ms":
         translated = translate_malay(text)
         status = "completed"
