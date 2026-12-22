@@ -69,6 +69,7 @@ backend/.local_storage/
 
 # Backup files
 frontend/src/App.backup.jsx
+before-restore-backup.patch
 
 # ZIP archives
 EnergyLens_Source.zip
