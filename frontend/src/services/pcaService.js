@@ -10,14 +10,10 @@ import { getEnvironmentalRecords } from "./environmentalService";
 
 const FEATURE_LABELS = {
   electricity_consumption_kwh: "Electricity Consumption",
-  peak_demand_kw: "Peak Demand",
-  energy_use_intensity: "Energy Use Intensity",
   electricity_cost: "Electricity Cost",
   cost_per_kwh: "Cost per kWh",
   temperature: "Temperature",
   humidity: "Humidity",
-  rainfall: "Rainfall",
-  solar_radiation: "Solar Radiation",
 };
 
 // ==========================================
@@ -290,12 +286,19 @@ function performPCA(rows) {
   }
 
   // Calculate eigenvalues AND eigenvectors.
-  const eigenPairs = calculateEigenDecomposition(covariance);
+  // Calculate eigenvalues and eigenvectors
+const allEigenPairs = calculateEigenDecomposition(covariance);
 
-  const totalVariance = eigenPairs.reduce(
-    (sum, item) => sum + item.value,
-    0
-  );
+// Calculate total variance using all eigenvalues
+const totalVariance = allEigenPairs.reduce(
+  (sum, item) => sum + item.value,
+  0
+);
+
+// Retain only the five highest principal components
+const eigenPairs = allEigenPairs.slice(0, 5);
+
+console.log("PCA COMPONENT LIMIT:", eigenPairs.length);
 
   if (totalVariance <= 0) {
     throw new Error("PCA could not calculate meaningful variance.");
@@ -345,6 +348,31 @@ function performPCA(rows) {
       ),
     };
   });
+
+  console.log("========== PCA EXTREME VALUES ==========");
+
+const extremePoints = allScores
+  .map((point, index) => ({
+    ...point,
+    raw: rows[index],
+    standardized: standardized[index],
+  }))
+  .sort((a, b) => Math.abs(b.pc1) - Math.abs(a.pc1))
+  .slice(0, 10);
+
+console.table(
+  extremePoints.map((point) => ({
+    facilityId: point.facilityId,
+    PC1: point.pc1,
+    PC2: point.pc2,
+    electricityConsumption:
+      point.raw.electricity_consumption_kwh,
+    electricityCost: point.raw.electricity_cost,
+    costPerKwh: point.raw.cost_per_kwh,
+    temperature: point.raw.temperature,
+    humidity: point.raw.humidity,
+  }))
+);
 
   // Group observations by facility.
   const groups = new Map();
@@ -516,8 +544,68 @@ export async function getPCAResults() {
         }
       });
 
+      // DEBUG: Inspect original F001 Firestore records
+if (String(facility.facilityId).trim() === "F001") {
+  console.warn(
+    "========== F001 ORIGINAL ENERGY DATA =========="
+  );
+
+  console.log("F001 total records:", energy.length);
+
+  const highestRecords = [...energy]
+    .sort(
+      (a, b) =>
+        Number(b.electricity_consumption_kwh || 0) -
+        Number(a.electricity_consumption_kwh || 0)
+    )
+    .slice(0, 5);
+
+  console.table(
+    highestRecords.map((record) => ({
+      energyId: record.energy_id,
+      recordDate: record.record_date,
+      timestamp: record.timestamp,
+      consumption: record.electricity_consumption_kwh,
+      peakDemand: record.peak_demand_kw,
+      energyUseIntensity: record.energy_use_intensity,
+      electricityCost: record.electricity_cost,
+      costPerKwh: record.cost_per_kwh,
+    }))
+  );
+
+  console.log("Complete original F001 records:", highestRecords);
+}
+
       // Each energy record represents one hourly observation.
       energy.forEach((record) => {
+
+      // DEBUG: INVESTIGATE EXTREME F001 RECORD
+if (
+  facility.facilityId === "F001" &&
+  Number(record.electricity_consumption_kwh) > 100000
+) {
+  console.log(
+    "========== EXTREME F001 RECORD =========="
+  );
+
+  console.log({
+    facilityId: facility.facilityId,
+    energyId: record.energy_id,
+    recordDate: record.record_date,
+    timestamp: record.timestamp,
+
+    electricityConsumption:
+      record.electricity_consumption_kwh,
+
+    peakDemand:
+      record.peak_demand_kw,
+
+    energyUseIntensity:
+      record.energy_use_intensity,
+
+    completeRecord: record,
+  });
+}
         const hourKey = getHourlyKey(
           record.record_date || record.timestamp
         );
@@ -574,6 +662,76 @@ export async function getPCAResults() {
   );
 
   console.log("PCA: Hourly observations retrieved:", rows.length);
+
+console.log("========== PCA FACILITY DATA AUDIT ==========");
+
+const facilityAudit = {};
+
+rows.forEach((row) => {
+  const id = row.facility_id;
+
+  if (!facilityAudit[id]) {
+    facilityAudit[id] = {
+      count: 0,
+      missingCost: 0,
+      missingCostPerKwh: 0,
+      maxConsumption: 0,
+      minConsumption: Infinity,
+    };
+  }
+
+  const item = facilityAudit[id];
+
+  item.count++;
+
+  if (row.electricity_cost === null) {
+    item.missingCost++;
+  }
+
+  if (row.cost_per_kwh === null) {
+    item.missingCostPerKwh++;
+  }
+
+  item.maxConsumption = Math.max(
+    item.maxConsumption,
+    row.electricity_consumption_kwh ?? 0
+  );
+
+  item.minConsumption = Math.min(
+    item.minConsumption,
+    row.electricity_consumption_kwh ?? Infinity
+  );
+});
+
+console.table(
+  Object.entries(facilityAudit).map(([id, data]) => ({
+    facilityId: id,
+    observations: data.count,
+    missingCost: data.missingCost,
+    missingCostPerKwh: data.missingCostPerKwh,
+    maxConsumption: data.maxConsumption,
+    minConsumption: data.minConsumption,
+  }))
+);
+
+console.log("========== TOP 15 CONSUMPTION RECORDS ==========");
+
+console.table(
+  [...rows]
+    .sort(
+      (a, b) =>
+        (b.electricity_consumption_kwh || 0) -
+        (a.electricity_consumption_kwh || 0)
+    )
+    .slice(0, 15)
+    .map((row) => ({
+      facilityId: row.facility_id,
+      consumption: row.electricity_consumption_kwh,
+      electricityCost: row.electricity_cost,
+      costPerKwh: row.cost_per_kwh,
+    }))
+);
+
 
   if (rows.length < 2) {
     throw new Error(

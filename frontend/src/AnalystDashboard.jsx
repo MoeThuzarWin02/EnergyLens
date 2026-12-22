@@ -173,21 +173,89 @@ const facilityColors = Object.fromEntries(
     : (pcaData.scatterPoints || []);
 
 // Read the existing PCA scores without recalculating PCA.
-const chartData = sourceChartData.map((point) => ({
-  ...point,
+const chartData = sourceChartData
+  .map((point) => {
+    const rawX =
+      point.componentScores?.[xComponent - 1] ??
+      point[`pc${xComponent}`];
 
-  plotX: Number(
-    point.componentScores?.[xComponent - 1] ??
-    point[`pc${xComponent}`] ??
-    0
-  ),
+    const rawY =
+      point.componentScores?.[yComponent - 1] ??
+      point[`pc${yComponent}`];
 
-  plotY: Number(
-    point.componentScores?.[yComponent - 1] ??
-    point[`pc${yComponent}`] ??
-    0
-  ),
-}));
+    const plotX = Number(rawX);
+    const plotY = Number(rawY);
+
+    return {
+      ...point,
+      plotX,
+      plotY,
+    };
+  })
+  .filter(
+    (point) =>
+      Number.isFinite(point.plotX) &&
+      Number.isFinite(point.plotY)
+  );
+
+  // DEBUG: Find extreme PCA scatter observations
+if (plotMode === "hourly") {
+  const extremePoints = chartData.filter(
+    (point) => Math.abs(point.plotX) > 10
+  );
+
+  console.log(
+    "========== PCA EXTREME SCATTER POINTS =========="
+  );
+
+  console.table(
+    extremePoints.map((point) => ({
+      facilityId: point.facilityId,
+      PC1: point.plotX,
+      PC2: point.plotY,
+
+      consumption:
+        point.electricityConsumption ??
+        point.electricity_consumption_kwh,
+
+      electricityCost:
+        point.electricityCost ??
+        point.electricity_cost,
+
+      costPerKwh:
+        point.costPerKwh ??
+        point.cost_per_kwh,
+    }))
+  );
+
+  console.log("Complete extreme records:", extremePoints);
+}
+
+  // ========== PCA EXPLORER DEBUG ==========
+
+const xValues = chartData.map(p => p.plotX);
+const yValues = chartData.map(p => p.plotY);
+
+console.log("PCA EXPLORER DEBUG:", {
+  mode: plotMode,
+  totalPoints: chartData.length,
+  xComponent,
+  yComponent,
+
+  minX: Math.min(...xValues),
+  maxX: Math.max(...xValues),
+
+  minY: Math.min(...yValues),
+  maxY: Math.max(...yValues),
+});
+
+console.table(
+  chartData.slice(0, 10).map(p => ({
+    facility: p.facilityId,
+    PC1: p.plotX,
+    PC2: p.plotY,
+  }))
+);
 
   const progressValue = Math.min(
     100,
@@ -586,6 +654,21 @@ function buildMonthlyEnergyData(records) {
         energy,
       };
     });
+}
+
+// Exclude the identified abnormal reading
+// from Analyst Dashboard overview calculations only.
+function isExcludedAnalystDashboardRecord(record) {
+  const facilityId = getRecordFacilityId(record);
+
+  const consumption = Number(
+    record.electricity_consumption_kwh
+  );
+
+  return (
+    facilityId === "F001" &&
+    consumption === 912446
+  );
 }
 
 function AnalystStatCard({ icon: Icon, label, value, description }) {
@@ -1137,15 +1220,25 @@ useEffect(() => {
 
 }, [activePage, user?.uid, pcaLoaded]);
 
-  const totalEnergy = useMemo(
-    () =>
-      overviewData.energyRecords.reduce(
-        (total, record) =>
-          total + Number(record.electricity_consumption_kwh || 0),
-        0
-      ),
-    [overviewData.energyRecords]
-  );
+  const dashboardEnergyRecords = useMemo(
+  () =>
+    overviewData.energyRecords.filter(
+      (record) =>
+        !isExcludedAnalystDashboardRecord(record)
+    ),
+  [overviewData.energyRecords]
+);
+
+const totalEnergy = useMemo(
+  () =>
+    dashboardEnergyRecords.reduce(
+      (total, record) =>
+        total +
+        Number(record.electricity_consumption_kwh || 0),
+      0
+    ),
+  [dashboardEnergyRecords]
+);
 
   const totalCost = useMemo(
     () =>
@@ -1176,9 +1269,9 @@ useEffect(() => {
 }, [overviewData.facilities]);
 
   const monthlyEnergyData = useMemo(
-    () => buildMonthlyEnergyData(overviewData.energyRecords),
-    [overviewData.energyRecords]
-  );
+  () => buildMonthlyEnergyData(dashboardEnergyRecords),
+  [dashboardEnergyRecords]
+);
 
 
 // -------------------------------------
