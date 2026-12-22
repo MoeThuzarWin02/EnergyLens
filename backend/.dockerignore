@@ -1,0 +1,17 @@
+.venv/
+venv/
+__pycache__/
+**/__pycache__/
+.pytest_cache/
+*.pyc
+.env
+.env.*
+.git/
+.local_storage/
+firebase-service-account.json
+**/*service-account*.json
+**/*.pem
+**/*.key
+**/*.backup*
+**/*_backup.py
+test_*.py

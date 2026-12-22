@@ -1,4 +1,5 @@
-﻿from fastapi import FastAPI
+﻿import os
+from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from routers.ocr_router import router as ocr_router
 from routers.pca_router import router as pca_router
@@ -19,16 +20,28 @@ app = FastAPI(
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=[
+    allowed_origins = [
         "http://localhost:5173",
         "http://127.0.0.1:5173",
         "http://localhost:8000",
         "http://127.0.0.1:8000",
-    ],
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
+    ]
+
+    frontend_origins = os.getenv("FRONTEND_ORIGINS", "")
+
+    allowed_origins.extend(
+        origin.strip().rstrip("/")
+        for origin in frontend_origins.split(",")
+        if origin.strip()
+    )
+
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=allowed_origins,
+        allow_credentials=True,
+        allow_methods=["*"],
+        allow_headers=["*"],
+    )
 
 
 app.include_router(ocr_router)
@@ -68,3 +81,4 @@ async def api_info():
             "Predictions"
         ]
     }
+)
