@@ -2,8 +2,7 @@
 
 import os
 
-os.environ["ARGOS_CHUNK_TYPE"] = "MINISBD"
-
+os.environ["ARGOS_CHUNK_TYPE"] = "DEFAULT"
 import re
 
 
@@ -94,6 +93,18 @@ def translate_text(
 
     elif source_language == "unknown":
         translated = text
+        status = "review_required"
+
+    elif (
+        source_language in ("ms", "mixed")
+        and target_language == "en"
+        and os.getenv(
+            "OCR_TRANSLATION_MODE", "argos"
+        ).strip().lower() == "glossary"
+    ):
+        # Lightweight translation for limited-memory hosting.
+        # Avoid loading Argos Translate and PyTorch.
+        translated = apply_glossary(text)
         status = "review_required"
 
     elif source_language == "ms":

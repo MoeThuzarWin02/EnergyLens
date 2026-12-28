@@ -1,21 +1,36 @@
 
 # ==============================================
 # ENERGYLENS HISTORICAL ESTIMATION SERVICE
-# Monthly Electricity Bill Estimation
+# Facility-Specific Monthly Energy Estimation
 # ==============================================
 
+import calendar
 import math
-from statistics import mean, median
+
+from collections import defaultdict
+from datetime import datetime, timezone
+from statistics import mean, median, quantiles
 
 from google.cloud.firestore_v1 import FieldFilter
 
 from services.firebase_service import db
 
 
+# ==============================================
+# CONFIGURATION
+# ==============================================
+
 ENERGY_COLLECTION = "energy_data"
 
-MAX_HISTORY_RECORDS = 100
-MIN_HISTORY_RECORDS = 3
+HOURLY_SOURCE = "facility_hourly.parquet"
+
+PAGE_SIZE = 100
+
+MIN_HISTORY_MONTHS = 3
+
+# Flag months where 50% or more hourly readings
+# are zero.
+ZERO_READING_RATIO_THRESHOLD = 0.50
 
 
 # ==============================================
@@ -23,7 +38,9 @@ MIN_HISTORY_RECORDS = 3
 # ==============================================
 
 def valid_number(value):
-    """Return a valid non-negative number or None."""
+    """
+    Return a valid non-negative finite number or None.
+    """
 
     if value is None or isinstance(value, bool):
         return None
@@ -46,9 +63,11 @@ def valid_number(value):
 
 def get_facility_energy_history(facility_id):
     """
-    Retrieve monthly bill records for one facility.
+    Retrieve hourly energy records for one facility.
 
-    Hourly records are explicitly excluded.
+    Only the hourly synthetic master dataset is used.
+
+    Daily synthetic test observations are excluded.
     """
 
     if not facility_id:
@@ -58,69 +77,263 @@ def get_facility_energy_history(facility_id):
         db.collection(ENERGY_COLLECTION)
         .where(
             filter=FieldFilter(
-                "facility_id", "==", facility_id
+                "facility_id",
+                "==",
+                facility_id
             )
         )
         .where(
             filter=FieldFilter(
-                "record_type", "==", "monthly_bill"
+                "sourceFile",
+                "==",
+                HOURLY_SOURCE
             )
         )
-        .order_by("record_date", direction="DESCENDING")
-        .limit(MAX_HISTORY_RECORDS)
+        .limit(PAGE_SIZE)
     )
 
-    documents = query.stream()
+    records = []
+    last_document = None
 
-    return [
-        {
-            **document.to_dict(),
-            "energy_id": document.id,
-        }
-        for document in documents
-    ]
+    while True:
+
+        page_query = query
+
+        if last_document is not None:
+            page_query = page_query.start_after(
+                last_document
+            )
+
+        documents = list(
+            page_query.stream(timeout=120)
+        )
+
+        if not documents:
+            break
+
+        for document in documents:
+
+            data = document.to_dict() or {}
+
+            records.append({
+                **data,
+                "energy_id": document.id,
+            })
+
+        last_document = documents[-1]
+
+    return records
 
 
 # ==============================================
-# OUTLIER FILTERING
+# MONTHLY HISTORICAL AGGREGATION
 # ==============================================
 
-def remove_outliers(values):
+def aggregate_monthly_consumption(
+    facility_id,
+    history_records,
+):
     """
-    Remove extreme observations using the IQR method.
+    Aggregate hourly electricity consumption into
+    complete calendar-month totals.
 
-    Outlier filtering is only applied when at least
-    four valid observations are available.
+    Data-quality rules:
+
+    1. Only the specified facility is accepted.
+    2. Only hourly master dataset records are accepted.
+    3. Duplicate timestamps are excluded.
+    4. Invalid records are excluded.
+    5. Incomplete calendar months are excluded.
+    6. Months with suspicious zero-reading ratios
+       are excluded from historical estimation.
+
+    Suspicious and incomplete months are reported
+    separately for manual review.
     """
 
-    if len(values) < 4:
-        return values, 0
+    monthly_records = defaultdict(dict)
 
-    sorted_values = sorted(values)
+    duplicate_timestamps = 0
+    invalid_records = 0
 
-    from statistics import quantiles
+    # ------------------------------------------
+    # 1. VALIDATE AND GROUP HOURLY RECORDS
+    # ------------------------------------------
 
-    quartiles = quantiles(
-        sorted_values,
-        n=4,
-        method="inclusive"
-    )
+    for record in history_records:
 
-    q1 = quartiles[0]
-    q3 = quartiles[2]
+        if record.get("facility_id") != facility_id:
+            continue
 
-    iqr = q3 - q1
+        if record.get("sourceFile") != HOURLY_SOURCE:
+            continue
 
-    lower_bound = q1 - (1.5 * iqr)
-    upper_bound = q3 + (1.5 * iqr)
+        timestamp = record.get("timestamp")
 
-    filtered = [
-        value
-        for value in values
-        if lower_bound <= value <= upper_bound
-    ]
+        consumption = valid_number(
+            record.get("electricity_consumption_kwh")
+        )
 
-    return filtered, len(values) - len(filtered)
+        if not isinstance(timestamp, datetime):
+            invalid_records += 1
+            continue
+
+        if consumption is None:
+            invalid_records += 1
+            continue
+
+        if timestamp.tzinfo is None:
+            timestamp = timestamp.replace(
+                tzinfo=timezone.utc
+            )
+
+        timestamp = timestamp.astimezone(
+            timezone.utc
+        )
+
+        # Hourly observations must align to an hour.
+        if (
+            timestamp.minute != 0
+            or timestamp.second != 0
+            or timestamp.microsecond != 0
+        ):
+            invalid_records += 1
+            continue
+
+        month = timestamp.strftime("%Y-%m")
+
+        timestamp_key = timestamp.isoformat()
+
+        # Exclude duplicate timestamps.
+        if timestamp_key in monthly_records[month]:
+
+            duplicate_timestamps += 1
+            continue
+
+        monthly_records[month][timestamp_key] = (
+            consumption
+        )
+
+    # ------------------------------------------
+    # 2. CHECK MONTHLY DATA QUALITY
+    # ------------------------------------------
+
+    complete_months = {}
+
+    incomplete_months = {}
+
+    suspicious_zero_months = {}
+
+    accepted_hourly_records = 0
+
+    for month, observations in sorted(
+        monthly_records.items()
+    ):
+
+        year, month_number = map(
+            int,
+            month.split("-")
+        )
+
+        expected_hours = (
+            calendar.monthrange(
+                year,
+                month_number
+            )[1] * 24
+        )
+
+        values = list(observations.values())
+
+        observed_hours = len(values)
+
+        # --------------------------------------
+        # Check calendar-month completeness
+        # --------------------------------------
+
+        if observed_hours != expected_hours:
+
+            incomplete_months[month] = {
+                "observed_hours": observed_hours,
+                "expected_hours": expected_hours,
+                "missing_hours": (
+                    expected_hours - observed_hours
+                ),
+                "reason": "incomplete_calendar_month",
+            }
+
+            continue
+
+        # --------------------------------------
+        # Detect suspicious zero readings
+        # --------------------------------------
+
+        zero_count = sum(
+            value == 0
+            for value in values
+        )
+
+        positive_count = (
+            observed_hours - zero_count
+        )
+
+        zero_ratio = (
+            zero_count / observed_hours
+        )
+
+        if (
+            zero_ratio >= ZERO_READING_RATIO_THRESHOLD
+        ):
+
+            suspicious_zero_months[month] = {
+                "zero_readings": zero_count,
+                "positive_readings": positive_count,
+                "observed_hours": observed_hours,
+                "zero_ratio": round(zero_ratio, 4),
+                "zero_percentage": round(
+                    zero_ratio * 100,
+                    2
+                ),
+                "reason": "high_zero_reading_ratio",
+            }
+
+            continue
+
+        # --------------------------------------
+        # Accept valid complete months
+        # --------------------------------------
+
+        complete_months[month] = round(
+            sum(values),
+            4
+        )
+
+        accepted_hourly_records += observed_hours
+
+    # ------------------------------------------
+    # 3. RETURN AGGREGATION RESULTS
+    # ------------------------------------------
+
+    return {
+        "monthly_consumption": complete_months,
+
+        "incomplete_months": incomplete_months,
+
+        "suspicious_zero_months": (
+            suspicious_zero_months
+        ),
+
+        "duplicate_timestamps": duplicate_timestamps,
+
+        "invalid_records": invalid_records,
+
+        "hourly_records_used": (
+            accepted_hourly_records
+        ),
+
+        "accepted_month_count": len(
+            complete_months
+        ),
+    }
 
 
 # ==============================================
@@ -128,31 +341,142 @@ def remove_outliers(values):
 # ==============================================
 
 def calculate_statistics(values):
-    """Calculate mean, median and sample count."""
+    """
+    Calculate historical monthly energy statistics.
+
+    Statistics:
+    - Ordinary mean
+    - Median
+    - IQR-filtered mean
+
+    IQR filtering removes extreme statistical outliers
+    before calculating the recommended mean.
+
+    IQR filtering is applied only when at least
+    four observations are available.
+    """
 
     valid_values = [
         number
         for value in values
-        if (number := valid_number(value)) is not None
+        if (
+            number := valid_number(value)
+        ) is not None
     ]
 
-    filtered_values, outliers_removed = remove_outliers(
-        valid_values
-    )
+    if not valid_values:
 
-    if not filtered_values:
         return {
             "mean": None,
             "median": None,
+            "filtered_mean": None,
             "count": 0,
-            "outliers_removed": outliers_removed,
+            "filtered_count": 0,
+            "outliers_removed": 0,
+            "outliers": [],
+            "q1": None,
+            "q3": None,
+            "iqr": None,
         }
 
+    filtered_values = valid_values.copy()
+
+    outliers = []
+
+    q1 = None
+    q3 = None
+    iqr = None
+
+    # ------------------------------------------
+    # IQR OUTLIER DETECTION
+    # ------------------------------------------
+
+    if len(valid_values) >= 4:
+
+        q1, _, q3 = quantiles(
+            valid_values,
+            n=4,
+            method="inclusive"
+        )
+
+        iqr = q3 - q1
+
+        lower_bound = q1 - (1.5 * iqr)
+
+        upper_bound = q3 + (1.5 * iqr)
+
+        # Identify extreme values.
+        outliers = [
+            value
+            for value in valid_values
+            if (
+                value < lower_bound
+                or value > upper_bound
+            )
+        ]
+
+        # Keep values inside the IQR boundaries.
+        filtered_values = [
+            value
+            for value in valid_values
+            if (
+                lower_bound <= value <= upper_bound
+            )
+        ]
+
+    # Safety fallback.
+    if not filtered_values:
+        filtered_values = valid_values.copy()
+        outliers = []
+
+    # ------------------------------------------
+    # RETURN STATISTICS
+    # ------------------------------------------
+
     return {
-        "mean": round(mean(filtered_values), 4),
-        "median": round(median(filtered_values), 4),
-        "count": len(filtered_values),
-        "outliers_removed": outliers_removed,
+        "mean": round(
+            mean(valid_values),
+            4
+        ),
+
+        "median": round(
+            median(valid_values),
+            4
+        ),
+
+        "filtered_mean": round(
+            mean(filtered_values),
+            4
+        ),
+
+        "count": len(valid_values),
+
+        "filtered_count": len(filtered_values),
+
+        "outliers_removed": len(outliers),
+
+        "outliers": [
+            round(value, 4)
+            for value in outliers
+        ],
+
+        "q1": (
+            round(q1, 4)
+            if q1 is not None
+            else None
+        ),
+
+        "q3": (
+            round(q3, 4)
+            if q3 is not None
+            else None
+        ),
+
+        "iqr": (
+            round(iqr, 4)
+            if iqr is not None
+            else None
+        ),
     }
 
 
@@ -162,8 +486,9 @@ def calculate_statistics(values):
 
 def get_confidence(sample_count):
     """
-    Sample-count indicator, not a calibrated
-    statistical probability.
+    Sample-count-based confidence indicator.
+
+    This is not a calibrated statistical probability.
     """
 
     if sample_count >= 10:
@@ -172,24 +497,50 @@ def get_confidence(sample_count):
     if sample_count >= 5:
         return "medium"
 
-    if sample_count >= MIN_HISTORY_RECORDS:
+    if sample_count >= MIN_HISTORY_MONTHS:
         return "low"
 
     return "insufficient"
 
 
 # ==============================================
-# ESTIMATION HELPER
+# ESTIMATION RESULT
 # ==============================================
 
-def create_estimate(field, value, stats, method):
+def create_estimate(
+    field,
+    value,
+    sample_count,
+    method,
+):
+    """
+    Create a historical estimation suggestion.
+
+    All estimates require staff approval.
+    Nothing is automatically saved.
+    """
+
     return {
         "field": field,
+
         "value": value,
+
         "method": method,
-        "sample_count": stats["count"],
-        "confidence": get_confidence(stats["count"]),
+
+        "sample_count": sample_count,
+
+        "confidence": get_confidence(
+            sample_count
+        ),
+
+        "data_origin": (
+            "ENERGYLENS_SYNTHETIC_MASTER"
+        ),
+
+        "is_synthetic": True,
+
         "requires_approval": True,
+
         "auto_saved": False,
     }
 
@@ -205,17 +556,26 @@ def estimate_missing_energy_fields(
     history_records=None,
 ):
     """
-    Estimate missing monthly electricity bill fields.
+    Estimate missing electricity consumption using
+    facility-specific complete historical hourly data.
 
-    Only monthly_bill history is used.
+    Historical estimation rules:
 
-    This function NEVER writes to Firestore.
-
-    All estimated values require Staff approval.
+    - Uses facility-specific hourly records only.
+    - Excludes sparse daily synthetic observations.
+    - Excludes incomplete calendar months.
+    - Excludes suspicious zero-reading months.
+    - Uses IQR-filtered monthly mean.
+    - Never estimates bill amount.
+    - Never estimates maximum demand.
+    - Never writes estimates to Firestore.
+    - All estimates require staff approval.
     """
 
     if not facility_id:
-        raise ValueError("Facility ID is required.")
+        raise ValueError(
+            "Facility ID is required."
+        )
 
     if not isinstance(extracted_fields, dict):
         raise ValueError(
@@ -227,117 +587,112 @@ def estimate_missing_energy_fields(
             "Facility information is required."
         )
 
-    # Allow injected history for automated tests.
+    # ------------------------------------------
+    # 1. RETRIEVE HISTORICAL DATA
+    # ------------------------------------------
+
     history = (
         get_facility_energy_history(facility_id)
         if history_records is None
         else history_records
     )
 
-    # Never mix hourly observations with monthly bills.
-    history = [
-        record
-        for record in history
-        if record.get("record_type") == "monthly_bill"
-        and record.get("facility_id") == facility_id
-    ]
-
     # ------------------------------------------
-    # HISTORICAL CONSUMPTION STATISTICS
+    # 2. AGGREGATE MONTHLY CONSUMPTION
     # ------------------------------------------
 
-    consumption_stats = calculate_statistics([
-        record.get("electricity_consumption_kwh")
-        for record in history
-    ])
+    aggregation = aggregate_monthly_consumption(
+        facility_id,
+        history
+    )
 
-    demand_stats = calculate_statistics([
-        record.get("peak_demand_kw")
-        for record in history
-    ])
+    monthly_values = list(
+        aggregation[
+            "monthly_consumption"
+        ].values()
+    )
+
+    # ------------------------------------------
+    # 3. CALCULATE STATISTICS
+    # ------------------------------------------
+
+    consumption_stats = calculate_statistics(
+        monthly_values
+    )
+
+    sample_count = consumption_stats["count"]
 
     suggestions = {}
+
     estimated_fields = []
 
     # ------------------------------------------
-    # CURRENT ELECTRICITY CONSUMPTION
+    # 4. CURRENT CONSUMPTION
     # ------------------------------------------
 
     consumption = valid_number(
-        extracted_fields.get("consumption_kwh")
+        extracted_fields.get(
+            "consumption_kwh"
+        )
     )
 
     if consumption is not None:
 
-        suggestions["consumption_kwh"] = consumption
+        # Preserve actual OCR-extracted value.
+        suggestions["consumption_kwh"] = (
+            consumption
+        )
 
-    elif consumption_stats["count"] >= MIN_HISTORY_RECORDS:
+    elif sample_count >= MIN_HISTORY_MONTHS:
 
-        recommended = consumption_stats["median"]
+        recommended = consumption_stats[
+            "filtered_mean"
+        ]
 
-        suggestions["consumption_kwh"] = recommended
+        suggestions["consumption_kwh"] = (
+            recommended
+        )
 
         estimated_fields.append(
             create_estimate(
-                "consumption_kwh",
-                recommended,
-                consumption_stats,
-                "historical_median",
+                field="consumption_kwh",
+                value=recommended,
+                sample_count=sample_count,
+                method="iqr_filtered_monthly_mean",
             )
         )
 
     # ------------------------------------------
-    # MAXIMUM DEMAND
+    # 5. HISTORICAL CONSUMPTION
     # ------------------------------------------
 
-    demand = valid_number(
-        extracted_fields.get("maximum_demand_kw")
-    )
+    if sample_count >= MIN_HISTORY_MONTHS:
 
-    if demand is not None:
+        historical_value = consumption_stats[
+            "filtered_mean"
+        ]
 
-        suggestions["maximum_demand_kw"] = demand
-
-    elif demand_stats["count"] >= MIN_HISTORY_RECORDS:
-
-        recommended = demand_stats["median"]
-
-        suggestions["maximum_demand_kw"] = recommended
+        suggestions["historical_consumption"] = (
+            historical_value
+        )
 
         estimated_fields.append(
             create_estimate(
-                "maximum_demand_kw",
-                recommended,
-                demand_stats,
-                "historical_median",
+                field="historical_consumption",
+                value=historical_value,
+                sample_count=sample_count,
+                method="iqr_filtered_monthly_mean",
             )
         )
 
     # ------------------------------------------
-    # HISTORICAL CONSUMPTION
-    # ------------------------------------------
-
-    if consumption_stats["count"] >= MIN_HISTORY_RECORDS:
-
-        historical_value = consumption_stats["mean"]
-
-        suggestions["historical_consumption"] = historical_value
-
-        estimated_fields.append(
-            create_estimate(
-                "historical_consumption",
-                historical_value,
-                consumption_stats,
-                "historical_mean",
-            )
-        )
-
-    # ------------------------------------------
-    # ENERGY USE INTENSITY
+    # 6. ENERGY USE INTENSITY (EUI)
     # ------------------------------------------
 
     facility_size = valid_number(
         facility_data.get("facilitySize")
+        or facility_data.get("facility_size")
+        or facility_data.get("floor_area_m2")
     )
 
     final_consumption = suggestions.get(
@@ -355,36 +710,84 @@ def estimate_missing_energy_fields(
             4
         )
 
-        suggestions["energy_use_intensity"] = eui
+        suggestions[
+            "energy_use_intensity"
+        ] = eui
 
-        estimated_fields.append({
-            "field": "energy_use_intensity",
-            "value": eui,
-            "method": "derived_from_consumption",
-            "sample_count": consumption_stats["count"],
-            "confidence": get_confidence(
-                consumption_stats["count"]
-            ),
-            "requires_approval": True,
-            "auto_saved": False,
-        })
+        estimated_fields.append(
+            create_estimate(
+                field="energy_use_intensity",
+                value=eui,
+                sample_count=sample_count,
+                method=(
+                    "derived_from_consumption_and_floor_area"
+                ),
+            )
+        )
 
     # ------------------------------------------
-    # BILL AMOUNT
+    # 7. BILL AMOUNT
     # ------------------------------------------
 
     bill_amount = valid_number(
-        extracted_fields.get("bill_amount_myr")
+        extracted_fields.get(
+            "bill_amount_myr"
+        )
     )
 
     if bill_amount is not None:
-        suggestions["bill_amount_myr"] = bill_amount
 
-    # Missing bill amounts remain unresolved.
-    # We do not invent monetary values.
+        suggestions["bill_amount_myr"] = (
+            bill_amount
+        )
+
+    # Missing bill amount remains unresolved.
+    # Do not invent electricity tariff values.
 
     # ------------------------------------------
-    # FINAL RESULT
+    # 8. MAXIMUM DEMAND
+    # ------------------------------------------
+
+    maximum_demand = valid_number(
+        extracted_fields.get(
+            "maximum_demand_kw"
+        )
+    )
+
+    if maximum_demand is not None:
+
+        suggestions["maximum_demand_kw"] = (
+            maximum_demand
+        )
+
+    # Peak demand cannot be reliably derived
+    # from hourly energy consumption alone.
+
+    # ------------------------------------------
+    # 9. DATA QUALITY REVIEW
+    # ------------------------------------------
+
+    has_incomplete_months = bool(
+        aggregation["incomplete_months"]
+    )
+
+    has_suspicious_zero_months = bool(
+        aggregation["suspicious_zero_months"]
+    )
+
+    has_insufficient_history = (
+        sample_count < MIN_HISTORY_MONTHS
+    )
+
+    review_required = (
+        bool(estimated_fields)
+        or has_incomplete_months
+        or has_suspicious_zero_months
+        or has_insufficient_history
+    )
+
+    # ------------------------------------------
+    # 10. FINAL RESULT
     # ------------------------------------------
 
     return {
@@ -397,13 +800,54 @@ def estimate_missing_energy_fields(
         "estimated_fields": estimated_fields,
 
         "historical_statistics": {
-            "electricity_consumption_kwh": consumption_stats,
-            "peak_demand_kw": demand_stats,
+
+            "electricity_consumption_kwh": {
+                **consumption_stats,
+                "unit": "kWh/month",
+            },
+
+            "monthly_consumption": aggregation[
+                "monthly_consumption"
+            ],
         },
 
-        "history_record_count": len(history),
+        "history_record_count": aggregation[
+            "hourly_records_used"
+        ],
 
-        "review_required": bool(estimated_fields),
+        "complete_month_count": sample_count,
+
+        "incomplete_months": aggregation[
+            "incomplete_months"
+        ],
+
+        "suspicious_zero_months": aggregation[
+            "suspicious_zero_months"
+        ],
+
+        "duplicate_timestamps": aggregation[
+            "duplicate_timestamps"
+        ],
+
+        "invalid_records": aggregation[
+            "invalid_records"
+        ],
+
+        "minimum_history_months": (
+            MIN_HISTORY_MONTHS
+        ),
+
+        "zero_reading_ratio_threshold": (
+            ZERO_READING_RATIO_THRESHOLD
+        ),
+
+        "data_origin": (
+            "ENERGYLENS_SYNTHETIC_MASTER"
+        ),
+
+        "is_synthetic": True,
+
+        "review_required": review_required,
 
         "auto_saved": False,
     }

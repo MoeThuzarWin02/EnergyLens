@@ -198,12 +198,11 @@ def extract_ocr_document(
     # frontend session. No Firestore facility lookup.
     try:
         result = process_document(
-            file_bytes=file_bytes,
-            filename=filename,
-            facility_id=None,
-            facility_data=None,
+            file_bytes,
+            filename,
+            facility_id=facility_id.strip(),
+            facility_data=facility_data
         )
-
     except ValueError as error:
         raise HTTPException(
             status_code=400,
@@ -380,7 +379,24 @@ def upload_ocr_document(
             "extractedData": result["extracted_fields"],
             "correctedData": {},
 
+            # Historical estimation results
+            "historicalEstimation": result.get(
+                "historical_estimation",
+                {
+                    "status": "not_requested",
+                    "suggestions": {},
+                    "estimated_fields": [],
+                    "review_required": False,
+                    "auto_saved": False,
+                }
+            ),
+
+            "estimatedFields": result.get(
+                "historical_estimation", {}
+            ).get("estimated_fields", []),
+
             "extractionMethod": "Tesseract + PyMuPDF + Argos Translate",
+
             "missingFields": result["extracted_fields"]["missing_fields"],
 
             "reviewRequired": True,

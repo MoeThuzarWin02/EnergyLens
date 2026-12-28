@@ -1,4 +1,4 @@
-
+﻿
 import {
   collection,
   doc,
@@ -9,7 +9,6 @@ import {
   deleteDoc,
   query,
   where,
-  orderBy,
   serverTimestamp,
 } from "firebase/firestore";
 
@@ -21,14 +20,22 @@ const equipmentRef = collection(
   COLLECTIONS.EQUIPMENT
 );
 
-// EnergyLens permission policy
+// ==========================================
+// ROLE PERMISSIONS
+// ==========================================
+
+const normalizeRole = (role) =>
+  String(role || "").trim().toLowerCase();
+
 const canCreate = (role) =>
-  ["manager", "staff"].includes(role);
+  ["manager", "staff"].includes(normalizeRole(role));
 
-const canEdit = (role) =>
-  ["manager", "staff"].includes(role);
+const canEdit = canCreate;
 
-// Validate equipment data
+// ==========================================
+// VALIDATION
+// ==========================================
+
 function validateEquipmentData(data) {
   if (!data.equipment_name?.trim()) {
     throw new Error("Equipment name is required.");
@@ -39,54 +46,116 @@ function validateEquipmentData(data) {
   }
 
   if (!data.facility_id) {
-    throw new Error("Facility ID is required.");
+    throw new Error("Please select an approved facility.");
   }
 
-  const efficiency = Number(data.equipment_efficiency);
-  const age = Number(data.equipment_age);
+  if (
+    data.rated_capacity !== "" &&
+    data.rated_capacity !== null &&
+    data.rated_capacity !== undefined
+  ) {
+    const capacity = Number(data.rated_capacity);
 
-  if (!Number.isFinite(efficiency) || efficiency < 0) {
-    throw new Error(
-      "Equipment efficiency must be a non-negative number."
-    );
+    if (!Number.isFinite(capacity) || capacity < 0) {
+      throw new Error("Rated capacity must be a valid non-negative number.");
+    }
   }
 
-  if (!Number.isFinite(age) || age < 0) {
-    throw new Error(
-      "Equipment age must be a non-negative number."
-    );
+  if (
+    data.installation_date &&
+    Number.isNaN(new Date(data.installation_date).getTime())
+  ) {
+    throw new Error("Installation date is invalid.");
   }
 }
 
-// Verify that the facility exists
+// ==========================================
+// VALIDATE FACILITY
+// ==========================================
+
 async function validateFacility(facilityId) {
-  const facilityRef = doc(
+  if (!facilityId) {
+    throw new Error("Facility ID is required.");
+  }
+
+  const facilityDocRef = doc(
     db,
     COLLECTIONS.FACILITIES,
     facilityId
   );
 
-  const snapshot = await getDoc(facilityRef);
+  const snapshot = await getDoc(facilityDocRef);
 
   if (!snapshot.exists()) {
     throw new Error("Selected facility does not exist.");
   }
+
+  if (snapshot.data().active === false) {
+    throw new Error("This facility is no longer active.");
+  }
 }
 
-// Prepare equipment data
+// ==========================================
+// PREPARE EQUIPMENT DATA
+// ==========================================
+
 function prepareEquipmentData(data) {
   validateEquipmentData(data);
 
   return {
     equipment_name: data.equipment_name.trim(),
+
+    equipment_id: data.equipment_id?.trim() || "",
+
     equipment_type: data.equipment_type.trim(),
-    equipment_efficiency: Number(data.equipment_efficiency),
-    equipment_age: Number(data.equipment_age),
+
     facility_id: data.facility_id,
+
+    location: data.location?.trim() || "",
+
+    department: data.department?.trim() || "",
+
+    manufacturer: data.manufacturer?.trim() || "",
+
+    model: data.model?.trim() || "",
+
+    rated_capacity:
+      data.rated_capacity === "" ||
+      data.rated_capacity === null ||
+      data.rated_capacity === undefined
+        ? null
+        : Number(data.rated_capacity),
+
+    capacity_unit: data.capacity_unit || "",
+
+    installation_date: data.installation_date || null,
+
+    operating_status: data.operating_status || "Operational",
+
+    remarks: data.remarks?.trim() || "",
   };
 }
 
-// Get all equipment for a facility
+// ==========================================
+// NORMALIZE EQUIPMENT RECORD
+// ==========================================
+
+function normalizeEquipment(snapshot) {
+  const data = snapshot.data();
+
+  return {
+    ...data,
+    id: snapshot.id,
+    firestore_id: snapshot.id,
+    equipment_doc_id: snapshot.id,
+    equipment_id: data.equipment_id || snapshot.id,
+  };
+}
+
+// ==========================================
+// GET EQUIPMENT BY FACILITY
+// ==========================================
+
 export async function getEquipmentByFacility(facilityId) {
   if (!facilityId) {
     throw new Error("Facility ID is required.");
@@ -94,19 +163,24 @@ export async function getEquipmentByFacility(facilityId) {
 
   const q = query(
     equipmentRef,
-    where("facility_id", "==", facilityId),
-    orderBy("equipment_name", "asc")
+    where("facility_id", "==", facilityId)
   );
 
   const snapshot = await getDocs(q);
 
-  return snapshot.docs.map((item) => ({
-    equipment_id: item.id,
-    ...item.data(),
-  }));
+  return snapshot.docs
+    .map(normalizeEquipment)
+    .sort((a, b) =>
+      String(a.equipment_name || "").localeCompare(
+        String(b.equipment_name || "")
+      )
+    );
 }
 
-// Get one equipment record
+// ==========================================
+// GET EQUIPMENT BY ID
+// ==========================================
+
 export async function getEquipmentById(equipmentId) {
   if (!equipmentId) {
     throw new Error("Equipment ID is required.");
@@ -120,22 +194,23 @@ export async function getEquipmentById(equipmentId) {
 
   const snapshot = await getDoc(equipmentDocRef);
 
-  if (!snapshot.exists()) {
-    return null;
-  }
-
-  return {
-    equipment_id: snapshot.id,
-    ...snapshot.data(),
-  };
+  return snapshot.exists()
+    ? normalizeEquipment(snapshot)
+    : null;
 }
 
-// Create equipment
-// Manager and Staff only
+// ==========================================
+// CREATE EQUIPMENT
+// MANAGER AND STAFF
+// ==========================================
+
 export async function createEquipment(data, currentUser) {
-  if (!canCreate(currentUser?.role)) {
+  if (
+    !canCreate(currentUser?.role) ||
+    !currentUser?.uid
+  ) {
     throw new Error(
-      "Only Managers and Staff can add equipment."
+      "Only authenticated Managers and Staff can register equipment."
     );
   }
 
@@ -145,24 +220,33 @@ export async function createEquipment(data, currentUser) {
 
   const result = await addDoc(equipmentRef, {
     ...equipmentData,
+
     created_by: currentUser.uid,
     created_at: serverTimestamp(),
+
+    updated_by: currentUser.uid,
     updated_at: serverTimestamp(),
   });
 
   return result.id;
 }
 
-// Update equipment
-// Manager and Staff only
+// ==========================================
+// UPDATE EQUIPMENT
+// MANAGER AND STAFF
+// ==========================================
+
 export async function updateEquipment(
   equipmentId,
   data,
   currentUser
 ) {
-  if (!canEdit(currentUser?.role)) {
+  if (
+    !canEdit(currentUser?.role) ||
+    !currentUser?.uid
+  ) {
     throw new Error(
-      "Only Managers and Staff can edit equipment."
+      "Only authenticated Managers and Staff can edit equipment."
     );
   }
 
@@ -180,8 +264,24 @@ export async function updateEquipment(
     equipmentId
   );
 
+  const snapshot = await getDoc(equipmentDocRef);
+
+  if (!snapshot.exists()) {
+    throw new Error("Equipment record does not exist.");
+  }
+
+  if (
+    snapshot.data().facility_id !== equipmentData.facility_id &&
+    normalizeRole(currentUser.role) !== "manager"
+  ) {
+    throw new Error(
+      "Staff cannot move equipment between facilities."
+    );
+  }
+
   await updateDoc(equipmentDocRef, {
     ...equipmentData,
+
     updated_by: currentUser.uid,
     updated_at: serverTimestamp(),
   });
@@ -189,15 +289,18 @@ export async function updateEquipment(
   return true;
 }
 
-// Delete equipment
-// Manager only
+// ==========================================
+// DELETE EQUIPMENT
+// MANAGER ONLY
+// ==========================================
+
 export async function deleteEquipment(
   equipmentId,
   currentUser
 ) {
-  if (currentUser?.role !== "manager") {
+  if (normalizeRole(currentUser?.role) !== "manager") {
     throw new Error(
-      "Only Managers can delete equipment."
+      "Only Managers can delete equipment records."
     );
   }
 
@@ -211,7 +314,14 @@ export async function deleteEquipment(
     equipmentId
   );
 
+  const snapshot = await getDoc(equipmentDocRef);
+
+  if (!snapshot.exists()) {
+    throw new Error("Equipment record does not exist.");
+  }
+
   await deleteDoc(equipmentDocRef);
 
   return true;
 }
+

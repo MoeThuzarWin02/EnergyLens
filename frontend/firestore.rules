@@ -35,17 +35,21 @@ service cloud.firestore {
       return hasRole('manager');
     }
 
-    function isAnalyst() {
-      return hasRole('analyst');
-    }
-
     function isStaff() {
       return hasRole('staff');
+    }
+
+    function isAnalyst() {
+      return hasRole('analyst');
     }
 
     function isStakeholder() {
       return hasRole('stakeholder');
     }
+
+    // ==========================================
+    // FACILITY ACCESS
+    // ==========================================
 
     function isAssignedFacility(facilityId) {
       return isActiveUser()
@@ -55,48 +59,44 @@ service cloud.firestore {
     function canReadFacilityData(facilityId) {
       return isManager()
         || isAnalyst()
-        || ((isStaff() || isStakeholder())
-          && isAssignedFacility(facilityId));
+        || (
+          (isStaff() || isStakeholder())
+          && isAssignedFacility(facilityId)
+        );
     }
 
     function canWriteFacilityData(facilityId) {
       return isManager()
-        || (isStaff() && isAssignedFacility(facilityId));
+        || (
+          isStaff()
+          && isAssignedFacility(facilityId)
+        );
     }
 
-    function canViewOCR() {
-      return isManager() || isAnalyst() || isStaff();
+    function canManageRecords(facilityId) {
+      return canWriteFacilityData(facilityId);
     }
 
-    function canUploadOCR() {
-      return isManager() || isStaff();
-    }
-
-    function canCorrectOCR() {
-      return isManager() || isStaff();
-    }
-
-    function canApproveOCR() {
-      return isManager() || isStaff();
+    function validOptionalNumber(field) {
+      return !request.resource.data.keys().hasAny([field])
+        || request.resource.data[field] == null
+        || request.resource.data[field] is number;
     }
 
     // ==========================================
-    // USERS COLLECTION
+    // USERS
     // ==========================================
 
     match /users/{userId} {
 
-      // Users can read their own profile.
-      // Managers can read all user profiles.
       allow get: if isAuthenticated()
         && (
-            request.auth.uid == userId
-            || isManager()
+          request.auth.uid == userId
+          || isManager()
         );
 
       allow list: if isManager();
 
-      // Only managers can create user profiles.
       allow create: if isManager()
         && request.resource.data.role in [
           'manager',
@@ -106,15 +106,32 @@ service cloud.firestore {
         ]
         && request.resource.data.active is bool;
 
-      // Only managers can update or deactivate accounts.
-      allow update: if isManager()
-        && request.resource.data.role in [
-          'manager',
-          'analyst',
-          'staff',
-          'stakeholder'
-        ]
-        && request.resource.data.active is bool;
+      allow update: if (
+        (
+          isManager()
+          && request.resource.data.role in [
+            'manager',
+            'analyst',
+            'staff',
+            'stakeholder'
+          ]
+          && request.resource.data.active is bool
+        )
+        ||
+        (
+          isAuthenticated()
+          && request.auth.uid == userId
+          && request.resource.data.diff(resource.data)
+            .affectedKeys()
+            .hasOnly(['preferences'])
+          && request.resource.data.get('preferences', {})
+            .diff(resource.data.get('preferences', {}))
+            .affectedKeys()
+            .hasOnly(['theme'])
+          && request.resource.data.get('preferences', {})
+            .get('theme', '') in ['light', 'dark']
+        )
+      );
 
       allow delete: if isManager();
     }
@@ -124,50 +141,67 @@ service cloud.firestore {
     // ==========================================
 
     match /facilities/{facilityId} {
-      // Managers and Analysts can browse active facilities.
-      // Staff and Stakeholders can read only assigned facilities.
+
       allow get: if isManager()
         || isAnalyst()
-        || ((isStaff() || isStakeholder())
-          && isAssignedFacility(facilityId));
+        || (
+          (isStaff() || isStakeholder())
+          && isAssignedFacility(facilityId)
+        );
 
       allow list: if isManager() || isAnalyst();
 
-      // Facility administration is Manager-only.
       allow create, update, delete: if isManager();
     }
 
     // ==========================================
-    // ENERGY DATA
+    // 1. ENERGY DATA
     // ==========================================
 
     match /energy_data/{energyId} {
-      allow get, list: if canReadFacilityData(resource.data.facility_id);
 
-      allow create: if canWriteFacilityData(request.resource.data.facility_id)
+      allow get, list: if canReadFacilityData(
+        resource.data.facility_id
+      );
+
+      allow create: if canManageRecords(
+          request.resource.data.facility_id
+        )
         && request.resource.data.created_by == request.auth.uid
         && request.resource.data.facility_id is string
         && request.resource.data.record_date is timestamp
         && request.resource.data.electricity_consumption_kwh is number
-        && request.resource.data.peak_demand_kw is number
-        && request.resource.data.energy_use_intensity is number
-        && request.resource.data.historical_consumption is number;
+        && request.resource.data.electricity_consumption_kwh > 0
+        && validOptionalNumber('peak_demand_kw')
+        && validOptionalNumber('energy_use_intensity')
+        && validOptionalNumber('historical_consumption');
 
-      allow update: if canWriteFacilityData(resource.data.facility_id)
-        && request.resource.data.facility_id == resource.data.facility_id
-        && request.resource.data.updated_by == request.auth.uid;
+      allow update: if canManageRecords(
+          resource.data.facility_id
+        )
+        && request.resource.data.facility_id
+          == resource.data.facility_id
+        && request.resource.data.updated_by == request.auth.uid
+        && validOptionalNumber('peak_demand_kw')
+        && validOptionalNumber('energy_use_intensity')
+        && validOptionalNumber('historical_consumption');
 
       allow delete: if isManager();
     }
 
     // ==========================================
-    // COST DATA
+    // 2. COST DATA
     // ==========================================
 
     match /cost_data/{costId} {
-      allow get, list: if canReadFacilityData(resource.data.facility_id);
 
-      allow create: if canWriteFacilityData(request.resource.data.facility_id)
+      allow get, list: if canReadFacilityData(
+        resource.data.facility_id
+      );
+
+      allow create: if canManageRecords(
+          request.resource.data.facility_id
+        )
         && request.resource.data.created_by == request.auth.uid
         && request.resource.data.facility_id is string
         && request.resource.data.energy_id is string
@@ -181,8 +215,11 @@ service cloud.firestore {
           /databases/$(database)/documents/energy_data/$(request.resource.data.energy_id)
         ).data.facility_id == request.resource.data.facility_id;
 
-      allow update: if canWriteFacilityData(resource.data.facility_id)
-        && request.resource.data.facility_id == resource.data.facility_id
+      allow update: if canManageRecords(
+          resource.data.facility_id
+        )
+        && request.resource.data.facility_id
+          == resource.data.facility_id
         && request.resource.data.updated_by == request.auth.uid;
 
       allow delete: if isManager();
@@ -238,16 +275,151 @@ match /consumption_statistics/{statisticsId} {
 }
 
     // ==========================================
-    // OCR DOCUMENTS COLLECTION
+    // 3. OPERATIONAL DATA
+    // ==========================================
+
+
+    match /operational_data/{operationId} {
+
+      allow get, list: if canReadFacilityData(
+        resource.data.facility_id
+      );
+
+      allow create: if canManageRecords(
+          request.resource.data.facility_id
+        )
+        && request.resource.data.created_by == request.auth.uid
+        && request.resource.data.facility_id is string
+
+        && (
+          request.resource.data.record_date == null
+          || request.resource.data.record_date is timestamp
+        )
+
+        && request.resource.data.department is string
+        && request.resource.data.activity is string
+        && request.resource.data.reference_code is string
+        && request.resource.data.metric_name is string
+        && request.resource.data.unit is string
+        && request.resource.data.reporting_period is string
+        && request.resource.data.remarks is string
+
+        && validOptionalNumber('metric_value')
+        && validOptionalNumber('operating_hours')
+        && validOptionalNumber('occupancy')
+        && validOptionalNumber('utilization_rate');
+
+      allow update: if canManageRecords(
+          resource.data.facility_id
+        )
+        && request.resource.data.facility_id
+          == resource.data.facility_id
+        && request.resource.data.updated_by == request.auth.uid
+
+        && (
+          request.resource.data.record_date == null
+          || request.resource.data.record_date is timestamp
+        )
+
+        && request.resource.data.department is string
+        && request.resource.data.activity is string
+        && request.resource.data.reference_code is string
+        && request.resource.data.metric_name is string
+        && request.resource.data.unit is string
+        && request.resource.data.reporting_period is string
+        && request.resource.data.remarks is string
+
+        && validOptionalNumber('metric_value')
+        && validOptionalNumber('operating_hours')
+        && validOptionalNumber('occupancy')
+        && validOptionalNumber('utilization_rate');
+
+      allow delete: if isManager();
+    }
+
+    // ==========================================
+    // 4. ENVIRONMENTAL DATA
+    // ==========================================
+
+    match /environmental_data/{environmentalId} {
+
+      allow get, list: if canReadFacilityData(
+        resource.data.facility_id
+      );
+
+      allow create: if canManageRecords(
+          request.resource.data.facility_id
+        )
+        && request.resource.data.created_by == request.auth.uid
+        && request.resource.data.facility_id is string
+        && request.resource.data.timestamp is timestamp
+        && request.resource.data.temperature is number
+        && request.resource.data.humidity is number
+        && request.resource.data.weather_condition is string
+        && request.resource.data.weather_condition.size() > 0
+        && request.resource.data.rainfall is number
+        && request.resource.data.rainfall >= 0
+        && request.resource.data.solar_radiation is number
+        && request.resource.data.solar_radiation >= 0;
+
+      allow update: if canManageRecords(
+          resource.data.facility_id
+        )
+        && request.resource.data.facility_id
+          == resource.data.facility_id
+        && request.resource.data.updated_by == request.auth.uid;
+
+      allow delete: if isManager();
+    }
+
+    // ==========================================
+    // 5. EQUIPMENT REGISTRATION
+    // ==========================================
+
+    match /equipment/{equipmentId} {
+
+      allow get, list: if canReadFacilityData(
+        resource.data.facility_id
+      );
+
+      allow create: if canManageRecords(
+          request.resource.data.facility_id
+        )
+        && request.resource.data.created_by == request.auth.uid
+        && request.resource.data.facility_id is string
+        && request.resource.data.equipment_name is string
+        && request.resource.data.equipment_name.size() > 0
+        && request.resource.data.equipment_type is string
+        && request.resource.data.equipment_type.size() > 0
+        && validOptionalNumber('rated_capacity')
+        && (
+          !request.resource.data.keys().hasAny(['installation_date'])
+          || request.resource.data.installation_date == null
+          || request.resource.data.installation_date is string
+        );
+
+      allow update: if canManageRecords(
+          resource.data.facility_id
+        )
+        && request.resource.data.facility_id
+          == resource.data.facility_id
+        && request.resource.data.updated_by == request.auth.uid
+        && validOptionalNumber('rated_capacity');
+
+      allow delete: if isManager();
+    }
+
+    // ==========================================
+    // OCR DOCUMENTS
     // ==========================================
 
     match /ocrDocuments/{documentId} {
 
-      // Manager, Analyst and Staff can view OCR documents.
-      allow get, list: if canViewOCR();
+      allow get, list: if isManager()
+        || isAnalyst()
+        || isStaff();
 
-      // Only Manager and Staff can upload.
-      allow create: if canUploadOCR()
+      allow create: if (isManager() || isStaff())
         && request.resource.data.uploadedBy == request.auth.uid
         && request.resource.data.status == 'review_required'
         && request.resource.data.facilityId is string
@@ -255,22 +427,19 @@ match /consumption_statistics/{statisticsId} {
         && request.resource.data.extractedData is map
         && request.resource.data.correctedData is map;
 
-      // Manager, Analyst and Staff: review only.
-      // This update cannot modify extracted or corrected data.
-      
-    allow update: if canViewOCR()
-    && request.resource.data.diff(resource.data)
-        .affectedKeys()
-        .hasOnly([
-        'reviewedBy',
-        'reviewedAt',
-        'updatedAt'
-        ])
-    && request.resource.data.reviewedBy == request.auth.uid;
+      // Review metadata
+      allow update: if (isManager() || isStaff())
+        && request.resource.data.diff(resource.data)
+          .affectedKeys()
+          .hasOnly([
+            'reviewedBy',
+            'reviewedAt',
+            'updatedAt'
+          ])
+        && request.resource.data.reviewedBy == request.auth.uid;
 
-
-      // Manager and Staff: correction.
-      allow update: if canCorrectOCR()
+      // OCR correction
+      allow update: if (isManager() || isStaff())
         && request.resource.data.diff(resource.data)
           .affectedKeys()
           .hasOnly([
@@ -284,8 +453,22 @@ match /consumption_statistics/{statisticsId} {
         && request.resource.data.correctedBy == request.auth.uid
         && request.resource.data.status == 'corrected';
 
-      // Manager and Staff: approval.
-      allow update: if canApproveOCR()
+      // Save incomplete monthly bill as draft
+      allow update: if (isManager() || isStaff())
+        && request.resource.data.diff(resource.data)
+          .affectedKeys()
+          .hasOnly([
+            'status',
+            'reviewRequired',
+            'draftData',
+            'updatedBy',
+            'updatedAt'
+          ])
+        && request.resource.data.status == 'draft'
+        && request.resource.data.updatedBy == request.auth.uid;
+
+      // Approve monthly bill
+      allow update: if (isManager() || isStaff())
         && request.resource.data.diff(resource.data)
           .affectedKeys()
           .hasOnly([
@@ -304,8 +487,8 @@ match /consumption_statistics/{statisticsId} {
           'corrected'
         ];
 
-      // Manager and Staff: rejection.
-      allow update: if canCorrectOCR()
+      // Reject OCR document
+      allow update: if (isManager() || isStaff())
         && request.resource.data.diff(resource.data)
           .affectedKeys()
           .hasOnly([
@@ -320,27 +503,23 @@ match /consumption_statistics/{statisticsId} {
         && request.resource.data.rejectedBy == request.auth.uid
         && request.resource.data.rejectionReason is string;
 
-      // Only Manager can delete OCR metadata.
       allow delete: if isManager();
     }
 
     // ==========================================
-    // AUDIT LOGS COLLECTION
+    // AUDIT LOGS
     // ==========================================
 
     match /auditLogs/{logId} {
 
-      // Only Managers can read audit logs.
       allow get, list: if isManager();
 
-      // Authenticated users can create their own audit entries.
       allow create: if isActiveUser()
         && request.resource.data.userId == request.auth.uid
         && request.resource.data.userRole == userProfile().role
         && request.resource.data.action is string
         && request.resource.data.entityType is string;
 
-      // Audit logs cannot be modified or deleted.
       allow update, delete: if false;
     }
 

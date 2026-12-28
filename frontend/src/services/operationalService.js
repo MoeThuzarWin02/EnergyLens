@@ -19,62 +19,37 @@ import { COLLECTIONS } from "../constants/collections";
 
 const operationalRef = collection(
   db,
-  COLLECTIONS.OPERATIONAL_RECORDS
+  COLLECTIONS.OPERATIONAL_DATA
 );
 
-// EnergyLens permission policy
+// ========================================
+// ROLE PERMISSIONS
+// ========================================
+
+const normalizeRole = (role) =>
+  String(role || "").trim().toLowerCase();
+
 const canCreate = (role) =>
-  ["manager", "staff"].includes(role);
+  ["manager", "staff"].includes(normalizeRole(role));
 
-const canEdit = (role) =>
-  ["manager", "staff"].includes(role);
+const canEdit = canCreate;
 
-// Validate operational data
-function validateOperationalData(data) {
-  if (!data.facility_id) {
-    throw new Error("Facility ID is required.");
-  }
-
-  if (!data.record_date) {
-    throw new Error("Record date is required.");
-  }
-
-  const operatingHours = Number(data.operating_hours);
-  const occupancy = Number(data.occupancy);
-  const utilizationRate = Number(data.utilization_rate);
-
-  if (
-    !Number.isFinite(operatingHours) ||
-    operatingHours < 0 ||
-    operatingHours > 24
-  ) {
+function assertAuthenticatedUser(currentUser) {
+  if (!currentUser?.uid || !canCreate(currentUser.role)) {
     throw new Error(
-      "Operating hours must be between 0 and 24."
-    );
-  }
-
-  if (!Number.isFinite(occupancy) || occupancy < 0) {
-    throw new Error(
-      "Occupancy must be a non-negative number."
-    );
-  }
-
-  if (
-    !Number.isFinite(utilizationRate) ||
-    utilizationRate < 0 ||
-    utilizationRate > 100
-  ) {
-    throw new Error(
-      "Utilization rate must be between 0 and 100."
+      "Only authenticated Managers and Staff can manage operational records."
     );
   }
 }
 
-// Convert date to Firestore Timestamp
+// ========================================
+// DATE CONVERSION
+// ========================================
+
 function convertRecordDate(value) {
-  if (value instanceof Timestamp) {
-    return value;
-  }
+  if (!value) return null;
+
+  if (value instanceof Timestamp) return value;
 
   const date =
     value instanceof Date ? value : new Date(value);
@@ -86,35 +61,131 @@ function convertRecordDate(value) {
   return Timestamp.fromDate(date);
 }
 
-// Verify facility exists
+// ========================================
+// NUMBER VALIDATION
+// ========================================
+
+function optionalNumber(value, label, minimum = 0) {
+  if (value === "" || value === null || value === undefined) {
+    return null;
+  }
+
+  const number = Number(value);
+
+  if (!Number.isFinite(number) || number < minimum) {
+    throw new Error(
+      `${label} must be a valid number greater than or equal to ${minimum}.`
+    );
+  }
+
+  return number;
+}
+
+// ========================================
+// FACILITY VALIDATION
+// ========================================
+
 async function validateFacility(facilityId) {
-  const facilityDocRef = doc(
+  if (!facilityId) {
+    throw new Error("Please select a facility.");
+  }
+
+  const facilityDoc = doc(
     db,
     COLLECTIONS.FACILITIES,
     facilityId
   );
 
-  const snapshot = await getDoc(facilityDocRef);
+  const snapshot = await getDoc(facilityDoc);
 
   if (!snapshot.exists()) {
     throw new Error("Selected facility does not exist.");
   }
+
+  if (snapshot.data().active === false) {
+    throw new Error("Selected facility is no longer active.");
+  }
 }
 
-// Prepare data using ERD field names
+// ========================================
+// PREPARE OPERATIONAL DATA
+// Maps the actual EntryPage form fields.
+// ========================================
+
 function prepareOperationalData(data) {
-  validateOperationalData(data);
+  if (!data.facility) {
+    throw new Error("Please select a facility.");
+  }
 
   return {
+    facility_id: data.facility,
+
     record_date: convertRecordDate(data.record_date),
-    operating_hours: Number(data.operating_hours),
-    occupancy: Number(data.occupancy),
-    utilization_rate: Number(data.utilization_rate),
-    facility_id: data.facility_id,
+
+    department: String(data.department || "").trim(),
+
+    activity: String(data.activity || "").trim(),
+
+    reference_code: String(data.reference_code || "").trim(),
+
+    metric_name: String(data.metric_name || "").trim(),
+
+    metric_value: optionalNumber(
+      data.metric_value,
+      "Measured value"
+    ),
+
+    unit: String(data.unit || "").trim(),
+
+    reporting_period: String(
+      data.reporting_period || ""
+    ).trim(),
+
+    remarks: String(data.remarks || "").trim(),
+
+    // Retain compatibility with existing analytics.
+    operating_hours: optionalNumber(
+      data.operating_hours,
+      "Operating hours"
+    ),
+
+    occupancy: optionalNumber(
+      data.occupancy,
+      "Occupancy"
+    ),
+
+    utilization_rate: optionalNumber(
+      data.utilization_rate,
+      "Utilization rate"
+    ),
   };
 }
 
-// Get all operational records for a facility
+// ========================================
+// NORMALIZE FIRESTORE RECORD
+// ========================================
+
+function normalizeOperationalRecord(snapshot) {
+  const data = snapshot.data();
+
+  return {
+    ...data,
+
+    id: snapshot.id,
+
+    operation_id: snapshot.id,
+
+    facility: data.facility_id || "",
+
+    record_date: data.record_date || null,
+  };
+}
+
+// ========================================
+// GET RECORDS BY FACILITY
+// ========================================
+
+
 export async function getOperationalRecords(facilityId) {
   if (!facilityId) {
     throw new Error("Facility ID is required.");
@@ -122,53 +193,58 @@ export async function getOperationalRecords(facilityId) {
 
   const q = query(
     operationalRef,
-    where("facility_id", "==", facilityId),
-    orderBy("record_date", "desc")
+    where("facility_id", "==", facilityId)
   );
 
   const snapshot = await getDocs(q);
 
-  return snapshot.docs.map((item) => ({
-    operation_id: item.id,
-    ...item.data(),
-  }));
+  const records = snapshot.docs.map(normalizeOperationalRecord);
+
+  records.sort((a, b) => {
+    const dateA = a.record_date?.toMillis?.() ??
+      new Date(a.record_date || 0).getTime();
+
+    const dateB = b.record_date?.toMillis?.() ??
+      new Date(b.record_date || 0).getTime();
+
+    return dateB - dateA;
+  });
+
+  return records;
 }
 
-// Get one operational record
+
+// ========================================
+// GET SINGLE RECORD
+// ========================================
+
 export async function getOperationalRecordById(operationId) {
   if (!operationId) {
     throw new Error("Operational record ID is required.");
   }
 
-  const recordDocRef = doc(
+  const recordRef = doc(
     db,
-    COLLECTIONS.OPERATIONAL_RECORDS,
+    COLLECTIONS.OPERATIONAL_DATA,
     operationId
   );
 
-  const snapshot = await getDoc(recordDocRef);
+  const snapshot = await getDoc(recordRef);
 
-  if (!snapshot.exists()) {
-    return null;
-  }
+  if (!snapshot.exists()) return null;
 
-  return {
-    operation_id: snapshot.id,
-    ...snapshot.data(),
-  };
+  return normalizeOperationalRecord(snapshot);
 }
 
-// Create operational record
-// Manager and Staff only
+// ========================================
+// CREATE OPERATIONAL RECORD
+// ========================================
+
 export async function createOperationalRecord(
   data,
   currentUser
 ) {
-  if (!canCreate(currentUser?.role)) {
-    throw new Error(
-      "Only Managers and Staff can create operational records."
-    );
-  }
+  assertAuthenticatedUser(currentUser);
 
   const operationalData = prepareOperationalData(data);
 
@@ -176,43 +252,61 @@ export async function createOperationalRecord(
 
   const result = await addDoc(operationalRef, {
     ...operationalData,
+
     created_by: currentUser.uid,
     created_at: serverTimestamp(),
+
+    updated_by: currentUser.uid,
     updated_at: serverTimestamp(),
   });
 
   return result.id;
 }
 
-// Update operational record
-// Manager and Staff only
+// ========================================
+// UPDATE OPERATIONAL RECORD
+// ========================================
+
 export async function updateOperationalRecord(
   operationId,
   data,
   currentUser
 ) {
-  if (!canEdit(currentUser?.role)) {
-    throw new Error(
-      "Only Managers and Staff can edit operational records."
-    );
-  }
+  assertAuthenticatedUser(currentUser);
 
   if (!operationId) {
     throw new Error("Operational record ID is required.");
   }
 
-  const operationalData = prepareOperationalData(data);
-
-  await validateFacility(operationalData.facility_id);
-
-  const recordDocRef = doc(
+  const recordRef = doc(
     db,
-    COLLECTIONS.OPERATIONAL_RECORDS,
+    COLLECTIONS.OPERATIONAL_DATA,
     operationId
   );
 
-  await updateDoc(recordDocRef, {
+  const existing = await getDoc(recordRef);
+
+  if (!existing.exists()) {
+    throw new Error("Operational record does not exist.");
+  }
+
+  const operationalData = prepareOperationalData(data);
+
+  // Do not allow moving an existing record to another facility.
+  if (
+    operationalData.facility_id !==
+    existing.data().facility_id
+  ) {
+    throw new Error(
+      "You cannot move a record to another facility."
+    );
+  }
+
+  await validateFacility(operationalData.facility_id);
+
+  await updateDoc(recordRef, {
     ...operationalData,
+
     updated_by: currentUser.uid,
     updated_at: serverTimestamp(),
   });
@@ -220,13 +314,16 @@ export async function updateOperationalRecord(
   return true;
 }
 
-// Delete operational record
-// Manager only
+// ========================================
+// DELETE OPERATIONAL RECORD
+// MANAGER ONLY
+// ========================================
+
 export async function deleteOperationalRecord(
   operationId,
   currentUser
 ) {
-  if (currentUser?.role !== "manager") {
+  if (normalizeRole(currentUser?.role) !== "manager") {
     throw new Error(
       "Only Managers can delete operational records."
     );
@@ -236,13 +333,19 @@ export async function deleteOperationalRecord(
     throw new Error("Operational record ID is required.");
   }
 
-  const recordDocRef = doc(
+  const recordRef = doc(
     db,
-    COLLECTIONS.OPERATIONAL_RECORDS,
+    COLLECTIONS.OPERATIONAL_DATA,
     operationId
   );
 
-  await deleteDoc(recordDocRef);
+  const snapshot = await getDoc(recordRef);
+
+  if (!snapshot.exists()) {
+    throw new Error("Operational record does not exist.");
+  }
+
+  await deleteDoc(recordRef);
 
   return true;
 }

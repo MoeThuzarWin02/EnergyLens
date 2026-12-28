@@ -3,7 +3,7 @@ import { useEffect, useMemo, useState } from "react";
 import moruxLogo from "./assets/mr.logo.png";
 import { getPCAResults } from "./services/pcaService";
 import ProfilePage from "./components/ProfilePage";
-
+import ThemeToggle from "./components/ThemeToggle";
 import {
   Activity,
   BarChart3,
@@ -3651,6 +3651,8 @@ const renderSimulation = () => {
               <ShieldCheck size={15} />
               Analyst Access
             </span>
+            
+            <ThemeToggle user={user} />
 
             <div style={{ position: "relative" }}>
               <button
