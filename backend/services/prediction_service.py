@@ -324,8 +324,8 @@ def get_prediction_query_groups(db, user, facility_id=None):
         if not selected_facility:
             raise ValueError("Invalid facility ID.")
 
-    # Manager can access every facility.
-    if role == "manager":
+    # Managers and Analysts can access every facility.
+    if role in {"manager", "analyst"}:
         if selected_facility:
             return [[selected_facility]]
 

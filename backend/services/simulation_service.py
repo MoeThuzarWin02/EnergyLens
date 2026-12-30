@@ -1,21 +1,40 @@
 
 import re
-from datetime import date, datetime
+from datetime import date, datetime, timezone
 
 
 # ==========================================
 # DATE HELPERS
 # ==========================================
 
+
 def get_valid_date(value):
     if not value:
         return None
 
     if isinstance(value, datetime):
-        return value if not value.tzinfo else value
+        return value
 
     if isinstance(value, date):
         return datetime.combine(value, datetime.min.time())
+
+    # Handle Firestore Timestamp serialized through JSON
+    if isinstance(value, dict):
+        seconds = value.get("seconds", value.get("_seconds"))
+        nanoseconds = value.get(
+            "nanoseconds",
+            value.get("_nanoseconds", 0)
+        )
+
+        if seconds is not None:
+            try:
+                return datetime.fromtimestamp(
+                    float(seconds) +
+                    float(nanoseconds or 0) / 1_000_000_000,
+                    tz=timezone.utc
+                )
+            except (TypeError, ValueError, OverflowError, OSError):
+                return None
 
     if hasattr(value, "to_datetime"):
         try:

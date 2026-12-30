@@ -1,10 +1,72 @@
 
 import math
 from collections import defaultdict
+from services.firebase_service import db
 
 EPSILON = 1e-12
 REQUIRED_TARIFF_MONTHS = 12
 
+def get_topsis_firestore_data():
+    """
+    Retrieve TOPSIS data using Firebase Admin SDK.
+
+    Queries energy and tariff records separately
+    for each facility to preserve scoped query behaviour.
+    """
+
+    facilities = []
+
+    facility_docs = db.collection("facilities").stream()
+
+    for document in facility_docs:
+        facility = document.to_dict() or {}
+
+        if facility.get("active") is False:
+            continue
+
+        facility["facilityId"] = document.id
+        facilities.append(facility)
+
+    energy_records = []
+    tariff_records = []
+
+    for facility in facilities:
+        facility_id = facility["facilityId"]
+
+        # Retrieve energy records for this facility.
+        energy_docs = (
+            db.collection("energy_data")
+            .where("facility_id", "==", facility_id)
+            .stream()
+        )
+
+        for document in energy_docs:
+            record = document.to_dict() or {}
+            record["_document_id"] = document.id
+            record.setdefault("facility_id", facility_id)
+            energy_records.append(record)
+
+        # Retrieve General tariff records for this facility.
+        tariff_docs = (
+            db.collection("tariff_data")
+            .where("facility_id", "==", facility_id)
+            .where("tariff_type", "==", "General")
+            .stream()
+        )
+
+        for document in tariff_docs:
+            if document.id.startswith("TEST_TARIFF_"):
+                continue
+
+            record = document.to_dict() or {}
+            record["tariff_doc_id"] = document.id
+            tariff_records.append(record)
+
+    return {
+        "facilities": facilities,
+        "energy_records": energy_records,
+        "tariff_records": tariff_records,
+    }
 
 def as_number(value):
     if value is None or value == "":

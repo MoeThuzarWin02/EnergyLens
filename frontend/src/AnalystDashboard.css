@@ -1315,10 +1315,20 @@
     padding: 13px;
   }
 
-  .analyst-voltage-option.selected {
-    padding: 12px;
-  }
+ .analyst-voltage-option.selected
+.analyst-voltage-range {
+  color: #168f80;
+}
 
+.analyst-voltage-range {
+  display: block;
+  margin-top: 7px;
+  margin-bottom: 5px;
+  font-size: 14px;
+  font-weight: 700;
+  color: #3186bd;
+  letter-spacing: 0.2px;
+}
 
   .analyst-page-heading {
     flex-direction: column;
@@ -2957,4 +2967,122 @@
   .pca-component-selectors select {
     flex: 1;
   }
+}
+
+/* =========================================
+   EPI PAGE - COMPACT DASHBOARD
+========================================= */
+
+/* Compact KPI cards */
+.epi-compact-stats {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+  margin-bottom: 15px;
+}
+
+.epi-compact-stats .analyst-stat-card {
+  min-height: 125px;
+  padding: 15px 17px;
+}
+
+.epi-compact-stats .analyst-stat-value {
+  font-size: 25px;
+}
+
+.epi-compact-stats .analyst-stat-icon {
+  width: 36px;
+  height: 36px;
+  margin-bottom: 9px;
+}
+
+
+/* EPI RATING CLASSIFICATION */
+.epi-rating-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 12px;
+  width: 100%;
+}
+
+.epi-rating-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px;
+  min-width: 0;
+  padding: 14px;
+  border: 1px solid var(--analyst-line);
+  border-radius: 10px;
+  background: #f9fbfd;
+}
+
+.epi-rating-item strong {
+  color: #52677e;
+  font-size: 12px;
+  font-weight: 600;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+/* Tablet */
+@media (max-width: 900px) {
+  .epi-rating-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+/* Mobile */
+@media (max-width: 600px) {
+  .epi-rating-grid {
+    grid-template-columns: 1fr;
+    gap: 9px;
+  }
+
+  .epi-rating-item {
+    padding: 12px;
+  }
+
+  .epi-rating-item strong {
+    font-size: 12px;
+  }
+}
+
+/* Very small mobile screens */
+@media (max-width: 360px) {
+  .epi-rating-item {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+}
+
+/* Prevent long EPI rating badges from overflowing */
+.epi-rating-item {
+  min-width: 0;
+  flex-wrap: wrap;
+}
+
+.epi-rating-item > * {
+  max-width: 100%;
+}
+
+.epi-rating-item strong {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+/* EPI classification badge overflow fix */
+.epi-rating-item .epi-rating-badge {
+  max-width: 100%;
+  min-width: 0;
+  padding: 6px 9px;
+  font-size: 11px;
+  white-space: normal;
+  text-align: center;
+  line-height: 1.3;
+  box-sizing: border-box;
+}
+
+.epi-rating-item .epi-rating-badge .rating-dot {
+  flex-shrink: 0;
 }
