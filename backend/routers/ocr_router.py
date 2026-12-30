@@ -194,15 +194,22 @@ def extract_ocr_document(
 
     content_type = validate_document(file_bytes, filename)
 
-    # Use the facility name supplied by the authenticated
-    # frontend session. No Firestore facility lookup.
+        # Build facility information from the frontend session.
+    # No Firestore lookup is required for extraction.
+    facility_data = {
+        "facilityId": facility_id,
+        "facilityName": facility_name.strip(),
+        "name": facility_name.strip(),
+    }
+
     try:
         result = process_document(
             file_bytes,
             filename,
-            facility_id=facility_id.strip(),
+            facility_id=facility_id,
             facility_data=facility_data
         )
+
     except ValueError as error:
         raise HTTPException(
             status_code=400,
@@ -305,12 +312,20 @@ def upload_ocr_document(
     )
 
     # Process using the existing OCR workflow.
+        # Use facility information supplied by the frontend.
+    # No Firestore facility lookup is required.
+    facility_data = {
+        "facilityId": facility_id,
+        "facilityName": facility_name.strip(),
+        "name": facility_name.strip(),
+    }
+
     try:
         result = process_document(
-            file_bytes=file_bytes,
-            filename=filename,
-            facility_id=facility_id.strip(),
-            facility_data=facility_data,
+            file_bytes,
+            filename,
+            facility_id=facility_id,
+            facility_data=facility_data
         )
 
     except ValueError as error:
@@ -319,7 +334,7 @@ def upload_ocr_document(
             detail=str(error)
         )
 
-    
+
     except Exception:
         logger.exception(
             "OCR UPLOAD processing failed for file: %s",

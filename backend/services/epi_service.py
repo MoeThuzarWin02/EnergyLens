@@ -1,6 +1,6 @@
 
 import math
-
+from services.firebase_service import db
 
 NORMALISED_HOURS = 2000
 
@@ -125,6 +125,59 @@ def get_rating_description(score):
         return "Below benchmark; improvement recommended."
 
     return "Significantly below benchmark."
+
+
+def get_epi_firestore_data():
+    """
+    Retrieve active EnergyLens synthetic facilities
+    directly from Firestore using Firebase Admin.
+    """
+
+    facilities = []
+
+    documents = db.collection("facilities").stream()
+
+    for document in documents:
+        facility = document.to_dict() or {}
+
+        # Preserve existing frontend filtering.
+        if facility.get("active") is False:
+            continue
+
+        data_origin = (
+            facility.get("dataOrigin")
+            or facility.get("data_origin")
+        )
+
+        if data_origin != "ENERGYLENS_SYNTHETIC_MASTER":
+            continue
+
+        facility["facilityId"] = document.id
+
+        # Normalize frontend and imported dataset fields.
+        facility["facilityName"] = (
+            facility.get("facilityName")
+            or facility.get("facility_name")
+            or facility.get("name")
+            or "Unnamed Facility"
+        )
+
+        facility["facilityType"] = (
+            facility.get("facilityType")
+            or facility.get("facility_type")
+            or facility.get("type")
+            or ""
+        )
+
+        facility["facilitySize"] = (
+            facility.get("facilitySize")
+            or facility.get("facility_size")
+            or facility.get("floor_area_m2")
+        )
+
+        facilities.append(facility)
+
+    return facilities
 
 
 def calculate_epi(facilities=None):

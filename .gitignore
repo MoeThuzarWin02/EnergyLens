@@ -79,3 +79,14 @@ EnergyLens_Source.zip
 *.backup
 *.cache-backup
 *.auth-backup
+*_backup.py
+
+# Temporary PCA debugging script
+backend/check_pca_data.py
+
+# Python backup copies
+*_backup.py
+
+# Previously tracked frontend backups
+frontend/src/App.backup.css
+frontend/src/App.jsx.profile-backup

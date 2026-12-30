@@ -1,7 +1,7 @@
 
 import { useEffect, useMemo, useState } from "react";
 import moruxLogo from "./assets/mr.logo.png";
-import { getPCAResults } from "./services/pcaService";
+import { getPCAResults } from "./services/pcaApiService";
 import ProfilePage from "./components/ProfilePage";
 import ThemeToggle from "./components/ThemeToggle";
 import {
@@ -57,14 +57,11 @@ import {
 import {
   getAllPredictionPages,
 } from "./services/predictionApiService";
-import {
-  calculateTOPSIS,
-  getGeneralTariffRecords,
-} from "./services/topsisService";
+import { getTOPSISResults } from "./services/topsisApiService";
 import { calculateEPI } from "./services/epiService";
 import {
-  calculateEnergySimulation,
-} from "./services/simulationService";
+  runEnergySimulation,
+} from "./services/simulationApiService";
 import RatingBadge from "./components/RatingBadge";
 
 
@@ -79,7 +76,7 @@ const NAV_ITEMS = [
   { label: "EPI Results", icon: Gauge },
   { label: "Energy Predictions", icon: TrendingUp },
   { label: "Simulation", icon: SlidersHorizontal },
-  
+
 ];
 const PREDICTION_PAGE_SIZE = 10;
 const PCA_FACILITY_COLORS = [
@@ -207,7 +204,7 @@ const chartData = sourceChartData
                 onClick={() => setPlotMode("hourly")}
               >
                 <Activity size={15} />
-                Hourly Observations
+                Monthly Observations
               </button>
             </div>
 
@@ -643,6 +640,9 @@ export default function AnalystDashboard({ user, onLogout, onSavePhoto }) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [isProfileMenuOpen, setIsProfileMenuOpen] = useState(false);
   const [simulationReduction, setSimulationReduction] = useState(10);
+  const [simulationResult, setSimulationResult] = useState(null);
+  const [simulationLoading, setSimulationLoading] = useState(false);
+  const [simulationError, setSimulationError] = useState("");
   const [showSimulationSummary, setShowSimulationSummary] = useState(false);
   const [simulationFacilityId, setSimulationFacilityId] =
     useState("");
@@ -753,65 +753,40 @@ const [pcaLoaded, setPcaLoaded] = useState(false);
     };
   }, [user?.uid, user?.role]);
 
+
 useEffect(() => {
   let isMounted = true;
 
   async function loadTOPSISData() {
-    if (overviewLoading) {
+    try {
       setTopsisLoading(true);
-      return;
-    }
-
-    if (overviewError) {
-      setTopsisError(overviewError);
-      setTopsisLoading(false);
-      return;
-    }
-
-    if (!overviewData.facilities.length) {
-      setTopsisData(null);
       setTopsisError("");
-      setTopsisLoading(false);
-      return;
+
+      // Python retrieves Firestore data and calculates TOPSIS.
+      const result = await getTOPSISResults(
+        topsisVoltageScenario
+      );
+
+      if (isMounted) {
+        setTopsisData(result);
+      }
+
+    } catch (error) {
+      console.error("TOPSIS API error:", error);
+
+      if (isMounted) {
+        setTopsisError(
+          error?.message ||
+          "Unable to retrieve TOPSIS results."
+        );
+        setTopsisData(null);
+      }
+
+    } finally {
+      if (isMounted) {
+        setTopsisLoading(false);
+      }
     }
-
-
-try {
-  setTopsisLoading(true);
-  setTopsisError("");
-
-  // Load General tariff records
-  const generalTariffRecords =
-    await getGeneralTariffRecords(
-      overviewData.facilities
-    );
-
-  // Calculate TOPSIS results
-  const result = calculateTOPSIS({
-    facilities: overviewData.facilities,
-    energyRecords: overviewData.energyRecords,
-    tariffRecords: generalTariffRecords,
-    voltageScenario: topsisVoltageScenario,
-  });
-
-  if (isMounted) {
-    setTopsisData(result);
-  }
-
-} catch (error) {
-  console.error("TOPSIS calculation error:", error);
-
-  if (isMounted) {
-    setTopsisError(
-      error?.message || "Unable to calculate TOPSIS rankings."
-    );
-  }
-
-} finally {
-  if (isMounted) {
-    setTopsisLoading(false);
-  }
-}
   }
 
   loadTOPSISData();
@@ -819,13 +794,8 @@ try {
   return () => {
     isMounted = false;
   };
-}, [
-  overviewLoading,
-  overviewError,
-  overviewData.facilities,
-  overviewData.energyRecords,
-  topsisVoltageScenario,
-]);
+
+}, [topsisVoltageScenario, user?.uid, user?.role]);
 
 
 // LOAD EPI RESULTS FROM FIRESTORE
@@ -842,7 +812,7 @@ useEffect(() => {
     try {
       setEpiLoading(true);
       setEpiError("");
-    
+
 
       const result = await calculateEPI();
 
@@ -922,7 +892,7 @@ useEffect(() => {
         if (isMounted) {
           setPredictionsError(
             error?.message ||
-              "Unable to load prediction records from Firestore."
+              "Unable to load prediction records."
           );
         }
       } finally {
@@ -1112,18 +1082,60 @@ useEffect(() => {
   }
 }, [simulationMonths, simulationMonth]);
 
-const simulationResult = useMemo(() => {
-  if (!simulationFacilityId || !simulationMonth) {
-    return null;
+
+useEffect(() => {
+  let isMounted = true;
+
+  async function loadSimulation() {
+    if (
+      overviewLoading ||
+      !simulationFacilityId ||
+      !simulationMonth
+    ) {
+      setSimulationResult(null);
+      setSimulationLoading(false);
+      return;
+    }
+
+    try {
+      setSimulationLoading(true);
+      setSimulationError("");
+      setSimulationResult(null);
+
+      const result = await runEnergySimulation({
+        energyRecords: overviewData.energyRecords,
+        costRecords: overviewData.costRecords,
+        facilityId: simulationFacilityId,
+        selectedMonth: simulationMonth,
+        reductionPercent: simulationReduction,
+      });
+
+      if (isMounted) {
+        setSimulationResult(result);
+      }
+    } catch (error) {
+      console.error("Simulation API error:", error);
+
+      if (isMounted) {
+        setSimulationResult(null);
+        setSimulationError(
+          error?.message ||
+          "Unable to complete energy simulation."
+        );
+      }
+    } finally {
+      if (isMounted) {
+        setSimulationLoading(false);
+      }
+    }
   }
 
-  return calculateEnergySimulation({
-    energyRecords: overviewData.energyRecords,
-    costRecords: overviewData.costRecords,
-    facilityId: simulationFacilityId,
-    selectedMonth: simulationMonth,
-    reductionPercent: simulationReduction,
-  });
+  loadSimulation();
+
+  return () => {
+    isMounted = false;
+  };
+
 }, [
   overviewData.energyRecords,
   overviewData.costRecords,
@@ -1173,8 +1185,9 @@ const simulationChartData = useMemo(() => {
         title={`Welcome, ${displayName}`}
         description="Monitor analytical performance and review facility energy insights."
         action={
-          <span className="analyst-preview-badge">
-            Live Firebase Data
+          <span className="pca-source-badge">
+            <span className="pca-source-dot" />
+            Live Database Data
           </span>
         }
       />
@@ -1182,7 +1195,7 @@ const simulationChartData = useMemo(() => {
       {overviewLoading ? (
         <div className="analyst-info-banner">
           <Activity size={20} />
-          <span>Loading dashboard data from Firebase...</span>
+          <span>Loading dashboard data from Database...</span>
         </div>
       ) : overviewError ? (
         <div className="analyst-info-banner" role="alert">
@@ -1228,7 +1241,7 @@ const simulationChartData = useMemo(() => {
       <div className="analyst-content-grid">
         <AnalystPanel
           title="Energy Consumption Trend"
-          subtitle="Monthly electricity consumption from Firebase (kWh)"
+          subtitle="Monthly electricity consumption from Database (kWh)"
         >
           {overviewLoading ? (
             <div className="analyst-empty">
@@ -1337,7 +1350,7 @@ const renderPCA = () => (
       action={
         <span className="pca-source-badge">
           <span className="pca-source-dot" />
-          Firestore Data
+          Live Database Data
         </span>
       }
     />
@@ -1346,7 +1359,7 @@ const renderPCA = () => (
       <div className="analyst-info-banner">
         <Activity size={20} />
         <span>
-          Loading actual Firestore data and calculating PCA...
+          Loading actual data and calculating PCA...
         </span>
       </div>
     ) : pcaError ? (
@@ -1616,7 +1629,7 @@ const renderPCA = () => (
           {/* VARIABLES USED */}
           <AnalystPanel
             title="Variables Used in PCA"
-            subtitle="Numerical features retrieved from Firestore"
+            subtitle="Numerical features retrieved from"
           >
             <div className="analyst-table-wrap">
               <table className="analyst-table pca-detail-table">
@@ -1624,7 +1637,7 @@ const renderPCA = () => (
                   <tr>
                     <th>No.</th>
                     <th>Variable</th>
-                    <th>Firestore Field</th>
+                    <th>Field</th>
                   </tr>
                 </thead>
 
@@ -1706,18 +1719,21 @@ const getFacilityLabel = (facilityId) => {
           {
             value: "Low Voltage",
             shortLabel: "Low Voltage",
+            voltageRange: "50 V – 1 kV",
             description: "Compare facilities using the low-voltage tariff scenario.",
             icon: Zap,
           },
           {
             value: "Medium Voltage",
             shortLabel: "Medium Voltage",
+            voltageRange: "Above 1 kV – 50 kV",
             description: "Compare facilities using the medium-voltage tariff scenario.",
             icon: Activity,
           },
           {
             value: "High Voltage",
             shortLabel: "High Voltage",
+            voltageRange: "Above 50 kV – 230 kV",
             description: "Compare facilities using the high-voltage tariff scenario.",
             icon: Gauge,
           },
@@ -1738,7 +1754,10 @@ const getFacilityLabel = (facilityId) => {
               </span>
               <span className="analyst-voltage-option-copy">
                 <strong>{scenario.shortLabel}</strong>
-                <small>{scenario.description}</small>
+                  <span className="analyst-voltage-range">
+                    {scenario.voltageRange}
+                  </span>
+                  <small>{scenario.description}</small>
               </span>
               <span className="analyst-voltage-option-check" aria-hidden="true">
                 {isSelected && <CheckCircle2 size={20} />}
@@ -1932,15 +1951,6 @@ const getFacilityLabel = (facilityId) => {
     </ResponsiveContainer>
   </div>
 </AnalystPanel>
-
-        <div className="analyst-info-banner">
-          <Activity size={20} />
-          <span>
-            Peak demand uses estimated_peak_kw from General tariff records when
-            available. Otherwise, the maximum hourly energy reading is used as
-            a kW proxy because the imported readings represent one-hour intervals.
-          </span>
-        </div>
       </>
     )}
   </>
@@ -1993,7 +2003,7 @@ const getFacilityLabel = (facilityId) => {
           <>
 
             <div className="analyst-stats-grid">
-              
+
               <AnalystStatCard
                 icon={Gauge}
                 value={
@@ -2044,44 +2054,29 @@ const getFacilityLabel = (facilityId) => {
             ) : (
               <>
 
-              <AnalystPanel
+
+<AnalystPanel
   title="EPI Rating Classification"
-  subtitle="EPI score ranges used to evaluate facility energy performance."
+  subtitle="Energy performance rating thresholds."
 >
-  <div className="analyst-table-wrap">
-    <table className="analyst-table">
-      <thead>
-        <tr>
-          <th>Rating</th>
-          <th>EPI Score Range</th>
-          <th>Description</th>
-        </tr>
-      </thead>
+  <div className="epi-rating-grid">
+    {sortedRatingGuide.map((item, index) => {
+      const upperLimit = sortedRatingGuide[index - 1]?.minimum;
 
-      <tbody>
-        {sortedRatingGuide.map((item, index) => {
-          const upperLimit = sortedRatingGuide[index - 1]?.minimum;
+      const range = upperLimit === undefined
+        ? `≥ ${item.minimum}`
+        : `${item.minimum} – < ${upperLimit}`;
 
-          const range = upperLimit === undefined
-            ? `≥ ${item.minimum}`
-            : `${item.minimum} to < ${upperLimit}`;
-
-          return (
-            <tr key={item.rating}>
-              <td>
-                <RatingBadge rating={item.rating} />
-              </td>
-              <td>
-                <strong>{range}</strong>
-              </td>
-              <td>{item.description}</td>
-            </tr>
-          );
-        })}
-      </tbody>
-    </table>
+      return (
+        <div className="epi-rating-item" key={item.rating}>
+          <RatingBadge rating={item.rating} />
+          <strong>{range}</strong>
+        </div>
+      );
+    })}
   </div>
 </AnalystPanel>
+
                 <AnalystPanel
                   title="Facility EPI Score Comparison"
                   subtitle="Higher scores indicate better performance relative to the selected building benchmark."
@@ -2469,7 +2464,7 @@ const renderPredictions = () => {
 
         <AnalystPanel title="Loading Predictions">
           <div className="analyst-empty">
-            Retrieving prediction records from Firebase...
+            Retrieving prediction records from Database...
           </div>
         </AnalystPanel>
 
@@ -2489,7 +2484,7 @@ const renderPredictions = () => {
           <div className="analyst-empty">
             <TrendingUp size={32} />
             <p>
-              Generate and save prediction records to Firestore
+              Generate and save prediction records to the database
               before reviewing forecasting performance.
             </p>
           </div>
@@ -2501,7 +2496,7 @@ const renderPredictions = () => {
 
           {/* KPI CARDS */}
 
-          <div className="analyst-stats-grid">
+          <div className="analyst-stats-grid epi-compact-stats">
 
             <AnalystStatCard
               icon={TrendingUp}
@@ -2510,7 +2505,7 @@ const renderPredictions = () => {
                 0
               )}
               label="Total Predictions"
-              description="Forecast records retrieved from Firebase"
+              description="Forecast records retrieved from Database"
             />
 
             <AnalystStatCard
@@ -3305,7 +3300,15 @@ const renderSimulation = () => {
             </div>
           </AnalystPanel>
 
-          {result?.available ? (
+          {simulationLoading ? (
+  <AnalystPanel title="Calculating Simulation">
+    <p>Please wait while Python calculates your energy scenario...</p>
+  </AnalystPanel>
+) : simulationError ? (
+  <AnalystPanel title="Simulation Error">
+    <p role="alert">{simulationError}</p>
+  </AnalystPanel>
+) : result?.available ? (
             <>
               <div className="analyst-stats-grid">
                 <AnalystStatCard
@@ -3418,8 +3421,8 @@ const renderSimulation = () => {
   nameKey="name"
   cx="50%"
   cy="45%"
-  innerRadius={65}
-  outerRadius={100}
+  innerRadius="62%"
+  outerRadius="82%"
   paddingAngle={3}
   stroke="none"
 >
@@ -3428,7 +3431,10 @@ const renderSimulation = () => {
 </Pie>
 
 
-                        <Tooltip formatter={(value) => `${formatNumber(value)} kWh`} />
+                        <Tooltip
+                            position={{ x: 12, y: 8 }}
+                            formatter={(value) => `${formatNumber(value)} kWh`}
+                          />
                         <Legend verticalAlign="bottom" height={30} />
                       </PieChart>
                     </ResponsiveContainer>
@@ -3445,46 +3451,90 @@ const renderSimulation = () => {
                   </div>
                 </AnalystPanel>
 
-                <AnalystPanel
-                  title="Electricity Cost"
-                  subtitle="Baseline cost split into projected cost and estimated savings"
-                >
-                  <div style={{ width: "100%", height: 290, position: "relative" }}>
-                    <ResponsiveContainer width="100%" height="100%">
-                      <PieChart>
-                        <Pie
-                          data={[
-                            { name: "Projected Cost", value: Math.max(0, Number(result.projectedCost) || 0) },
-                            { name: "Estimated Savings", value: Math.max(0, Number(result.estimatedCostSaved) || 0) },
-                          ]}
-                          dataKey="value"
-                          nameKey="name"
-                          cx="50%"
-                          cy="47%"
-                          innerRadius="58%"
-                          outerRadius="82%"
-                          paddingAngle={3}
-                          stroke="none"
-                        >
-                          <Cell fill="#54258A" />
-                          <Cell fill="#C7A6F2" />
-                        </Pie>
-                        <Tooltip formatter={(value) => `RM ${formatNumber(value)}`} />
-                        <Legend verticalAlign="bottom" height={30} />
-                      </PieChart>
-                    </ResponsiveContainer>
-                    <div style={{
-                      position: "absolute", inset: "0 0 30px", display: "flex",
-                      flexDirection: "column", alignItems: "center",
-                      justifyContent: "center", pointerEvents: "none",
-                    }}>
-                      <strong style={{ fontSize: "21px", color: "#54258A" }}>
-                        RM {formatNumber(result.baselineCost)}
-                      </strong>
-                      <span style={{ fontSize: "12px", color: "#64748b" }}>Baseline cost</span>
-                    </div>
-                  </div>
-                </AnalystPanel>
+
+<AnalystPanel
+  title="Electricity Cost"
+  subtitle="Baseline cost split into projected cost and estimated savings"
+>
+  <div style={{
+    width: "100%",
+    height: 290,
+    position: "relative",
+  }}>
+    <ResponsiveContainer width="100%" height="100%">
+      <PieChart>
+        <Pie
+          data={[
+            {
+              name: "Projected Cost",
+              value: Math.max(
+                0,
+                Number(result.projectedCost) || 0
+              ),
+            },
+            {
+              name: "Estimated Savings",
+              value: Math.max(
+                0,
+                Number(result.estimatedCostSaved) || 0
+              ),
+            },
+          ]}
+          dataKey="value"
+          nameKey="name"
+          cx="50%"
+          cy="45%"
+          innerRadius="62%"
+          outerRadius="82%"
+          paddingAngle={3}
+          stroke="none"
+        >
+          <Cell fill="#54258A" />
+          <Cell fill="#C7A6F2" />
+        </Pie>
+
+        <Tooltip
+          position={{ x: 12, y: 8 }}
+          formatter={(value) => `RM ${formatNumber(value)}`}
+        />
+
+        <Legend
+          verticalAlign="bottom"
+          height={30}
+        />
+      </PieChart>
+    </ResponsiveContainer>
+
+    {/* Centre label */}
+    <div style={{
+      position: "absolute",
+      inset: "0 0 30px",
+      display: "flex",
+      flexDirection: "column",
+      alignItems: "center",
+      justifyContent: "center",
+      pointerEvents: "none",
+      overflow: "hidden",
+    }}>
+      <strong style={{
+        fontSize: "clamp(13px, 1.4vw, 17px)",
+        color: "#54258A",
+        whiteSpace: "nowrap",
+        fontWeight: 800,
+      }}>
+        RM {formatNumber(result.baselineCost)}
+      </strong>
+
+      <span style={{
+        fontSize: "12px",
+        color: "#64748b",
+      }}>
+        Baseline cost
+      </span>
+    </div>
+  </div>
+</AnalystPanel>
+
               </div>
 
             </>
@@ -3651,7 +3701,7 @@ const renderSimulation = () => {
               <ShieldCheck size={15} />
               Analyst Access
             </span>
-            
+
             <ThemeToggle user={user} />
 
             <div style={{ position: "relative" }}>

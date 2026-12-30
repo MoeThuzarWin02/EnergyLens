@@ -20,21 +20,32 @@ _pca_cache = {
     "expires_at": 0
 }
 
+
 _pca_cache_lock = threading.Lock()
 
 
+# ==========================================
+# PCA CONFIGURATION
+# ==========================================
+
 FEATURE_LABELS = {
     "electricity_consumption_kwh": "Electricity Consumption",
-    "peak_demand_kw": "Peak Demand",
     "energy_use_intensity": "Energy Use Intensity",
     "electricity_cost": "Electricity Cost",
     "cost_per_kwh": "Cost per kWh",
     "temperature": "Temperature",
     "humidity": "Humidity",
-    "rainfall": "Rainfall",
-    "solar_radiation": "Solar Radiation",
 }
 
+# Fixed six-variable PCA research model
+# Five-variable monthly PCA research model
+PCA_FEATURES = [
+    "electricity_consumption_kwh",
+    "electricity_cost",
+    "cost_per_kwh",
+    "temperature",
+    "humidity",
+]
 
 # ==========================================
 # DATA NORMALIZATION
@@ -269,6 +280,332 @@ def standardize_data(rows, features):
 
 
 # ==========================================
+# PCA STATISTICAL DIAGNOSTICS
+# Pure Python implementation
+# ==========================================
+
+def calculate_correlation_matrix(data):
+    """Calculate Pearson correlation matrix."""
+
+    if len(data) < 2:
+        raise ValueError("At least two complete observations are required.")
+
+    feature_count = len(data[0])
+    observation_count = len(data)
+
+    means = [
+        sum(row[j] for row in data) / observation_count
+        for j in range(feature_count)
+    ]
+
+    stds = []
+
+    for j in range(feature_count):
+        variance = sum(
+            (row[j] - means[j]) ** 2
+            for row in data
+        ) / (observation_count - 1)
+
+        stds.append(math.sqrt(variance))
+
+    matrix = []
+
+    for i in range(feature_count):
+        row_values = []
+
+        for j in range(feature_count):
+            if stds[i] <= 1e-12 or stds[j] <= 1e-12:
+                raise ValueError("A diagnostic variable has zero variance.")
+
+            covariance = sum(
+                (row[i] - means[i]) * (row[j] - means[j])
+                for row in data
+            ) / (observation_count - 1)
+
+            row_values.append(
+                covariance / (stds[i] * stds[j])
+            )
+
+        matrix.append(row_values)
+
+    return matrix
+
+
+def calculate_matrix_inverse(matrix):
+    """Invert a square matrix using Gauss-Jordan elimination."""
+
+    size = len(matrix)
+
+    augmented = [
+        list(matrix[i]) +
+        [1.0 if i == j else 0.0 for j in range(size)]
+        for i in range(size)
+    ]
+
+    for column in range(size):
+
+        pivot = max(
+            range(column, size),
+            key=lambda row: abs(augmented[row][column])
+        )
+
+        if abs(augmented[pivot][column]) < 1e-12:
+            raise ValueError("Correlation matrix is singular.")
+
+        augmented[column], augmented[pivot] = (
+            augmented[pivot],
+            augmented[column]
+        )
+
+        divisor = augmented[column][column]
+
+        augmented[column] = [
+            value / divisor
+            for value in augmented[column]
+        ]
+
+        for row in range(size):
+            if row == column:
+                continue
+
+            factor = augmented[row][column]
+
+            augmented[row] = [
+                augmented[row][j] -
+                factor * augmented[column][j]
+                for j in range(2 * size)
+            ]
+
+    return [
+        row[size:]
+        for row in augmented
+    ]
+
+
+def calculate_matrix_determinant(matrix):
+    """Calculate determinant using Gaussian elimination."""
+
+    size = len(matrix)
+    work = [row[:] for row in matrix]
+    determinant = 1.0
+
+    for column in range(size):
+
+        pivot = max(
+            range(column, size),
+            key=lambda row: abs(work[row][column])
+        )
+
+        if abs(work[pivot][column]) < 1e-15:
+            return 0.0
+
+        if pivot != column:
+            work[column], work[pivot] = (
+                work[pivot],
+                work[column]
+            )
+            determinant *= -1
+
+        pivot_value = work[column][column]
+        determinant *= pivot_value
+
+        for row in range(column + 1, size):
+            factor = work[row][column] / pivot_value
+
+            for j in range(column + 1, size):
+                work[row][j] -= factor * work[column][j]
+
+    return determinant
+
+
+def calculate_vif(correlation_matrix):
+    """Calculate variance inflation factors."""
+
+    inverse = calculate_matrix_inverse(correlation_matrix)
+
+    return [
+        max(1.0, inverse[i][i])
+        for i in range(len(inverse))
+    ]
+
+
+def calculate_kmo(correlation_matrix):
+    """Calculate overall and individual KMO values."""
+
+    inverse = calculate_matrix_inverse(correlation_matrix)
+
+    size = len(correlation_matrix)
+
+    partial = [
+        [0.0] * size
+        for _ in range(size)
+    ]
+
+    for i in range(size):
+        for j in range(size):
+            if i != j:
+                denominator = math.sqrt(
+                    max(0.0, inverse[i][i] * inverse[j][j])
+                )
+
+                partial[i][j] = (
+                    -inverse[i][j] / denominator
+                    if denominator > 0 else 0.0
+                )
+
+    individual = []
+
+    for i in range(size):
+
+        r2 = sum(
+            correlation_matrix[i][j] ** 2
+            for j in range(size) if i != j
+        )
+
+        p2 = sum(
+            partial[i][j] ** 2
+            for j in range(size) if i != j
+        )
+
+        denominator = r2 + p2
+
+        individual.append(
+            r2 / denominator if denominator > 0 else None
+        )
+
+    total_r2 = sum(
+        correlation_matrix[i][j] ** 2
+        for i in range(size)
+        for j in range(i + 1, size)
+    )
+
+    total_p2 = sum(
+        partial[i][j] ** 2
+        for i in range(size)
+        for j in range(i + 1, size)
+    )
+
+    denominator = total_r2 + total_p2
+
+    return {
+        "overall": (
+            total_r2 / denominator
+            if denominator > 0 else None
+        ),
+        "individual": individual
+    }
+
+
+def regularized_gamma_q(a, x):
+    """Regularized upper incomplete gamma function."""
+
+    if a <= 0 or x < 0:
+        raise ValueError("Invalid gamma function parameters.")
+
+    if x == 0:
+        return 1.0
+
+    epsilon = 1e-14
+    max_iterations = 1000
+
+    if x < a + 1.0:
+        term = 1.0 / a
+        total = term
+        ap = a
+
+        for _ in range(max_iterations):
+            ap += 1
+            term *= x / ap
+            total += term
+
+            if abs(term) < abs(total) * epsilon:
+                break
+
+        p = total * math.exp(
+            -x + a * math.log(x) - math.lgamma(a)
+        )
+
+        return max(0.0, min(1.0, 1.0 - p))
+
+    b = x + 1.0 - a
+    c = 1e300
+    d = 1.0 / b
+    h = d
+
+    for i in range(1, max_iterations + 1):
+        an = -i * (i - a)
+        b += 2
+
+        d = an * d + b
+
+        if abs(d) < 1e-300:
+            d = 1e-300
+
+        c = b + an / c
+
+        if abs(c) < 1e-300:
+            c = 1e-300
+
+        d = 1.0 / d
+        delta = d * c
+        h *= delta
+
+        if abs(delta - 1.0) < epsilon:
+            break
+
+    return max(
+        0.0,
+        min(
+            1.0,
+            math.exp(
+                -x + a * math.log(x) - math.lgamma(a)
+            ) * h
+        )
+    )
+
+
+def calculate_bartlett_test(correlation_matrix, sample_size):
+    """Bartlett's test of sphericity."""
+
+    feature_count = len(correlation_matrix)
+
+    if sample_size <= feature_count:
+        raise ValueError(
+            "Bartlett's test requires sample size greater than variable count."
+        )
+
+    determinant = calculate_matrix_determinant(
+        correlation_matrix
+    )
+
+    if determinant <= 0:
+        raise ValueError(
+            "Bartlett's test cannot be calculated for a singular correlation matrix."
+        )
+
+    degrees_of_freedom = (
+        feature_count * (feature_count - 1) // 2
+    )
+
+    correction = (
+        sample_size - 1 - (2 * feature_count + 5) / 6
+    )
+
+    chi_square = -correction * math.log(determinant)
+
+    p_value = regularized_gamma_q(
+        degrees_of_freedom / 2,
+        chi_square / 2
+    )
+
+    return {
+        "chiSquare": chi_square,
+        "degreesOfFreedom": degrees_of_freedom,
+        "pValue": p_value
+    }
+
+
+# ==========================================
 # PERFORM PCA
 # ==========================================
 
@@ -279,7 +616,7 @@ def perform_pca(rows):
             "At least two hourly energy observations are required."
         )
 
-    candidate_features = list(FEATURE_LABELS.keys())
+    candidate_features = PCA_FEATURES.copy()
 
     features = []
 
@@ -309,9 +646,37 @@ def perform_pca(rows):
             "PCA requires at least two numerical variables with sufficient variation."
         )
 
-    standardized = standardize_data(rows, features)
+
+    # Retain only observations containing all selected variables.
+    complete_rows = [
+        row for row in rows
+        if all(
+            row.get(feature) is not None
+            for feature in features
+        )
+    ]
 
     feature_count = len(features)
+
+    if len(complete_rows) <= feature_count:
+        raise ValueError(
+            f"Insufficient complete observations: "
+            f"{len(complete_rows)} available for "
+            f"{feature_count} variables."
+        )
+
+    # Diagnostics report missingness across original observations.
+    diagnostics = calculate_pca_diagnostics(
+        rows,
+        features
+    )
+
+    # PCA uses exactly the complete observations.
+    standardized = standardize_data(
+        complete_rows,
+        features
+    )
+
     observation_count = len(standardized)
 
     # Build covariance matrix
@@ -366,6 +731,10 @@ def perform_pca(rows):
             "cumulativeVariance": cumulative
         })
 
+        # Preserve the original dashboard configuration:
+        # expose a maximum of five principal components.
+    components = components[:5]
+
     # Project observations
     all_scores = []
 
@@ -383,7 +752,7 @@ def perform_pca(rows):
             component_scores.append(score)
 
         all_scores.append({
-            "facilityId": rows[row_index]["facility_id"],
+            "facilityId": complete_rows[row_index]["facility_id"],
             "pc1": component_scores[0] if component_scores else 0,
             "pc2": component_scores[1] if len(component_scores) > 1 else 0,
             "pc3": component_scores[2] if len(component_scores) > 2 else 0,
@@ -432,7 +801,7 @@ def perform_pca(rows):
             "pc1": scores[0] if scores else 0,
             "pc2": scores[1] if len(scores) > 1 else 0,
             "pc3": scores[2] if len(scores) > 2 else 0,
-            "componentScores": scores,
+            "componentScores": scores[:5],
             "residualTo1D": math.sqrt(
                 sum(value ** 2 for value in scores[1:])
             ),
@@ -460,8 +829,12 @@ def perform_pca(rows):
         for index, point in enumerate(points):
 
             if index % stride == 0:
-                scatter_points.append(point)
+                scatter_point = {
+                    **point,
+                    "componentScores": point["componentScores"][:5]
+                }
 
+                scatter_points.append(scatter_point)
     # Variable loadings
     loadings = []
 
@@ -483,6 +856,7 @@ def perform_pca(rows):
         })
 
     return {
+        "diagnostics": diagnostics,
         "components": components,
         "features": [
             {
@@ -501,6 +875,102 @@ def perform_pca(rows):
             for item in components[:min(3, len(components))]
         )
     }
+
+
+def calculate_pca_diagnostics(rows, features):
+    """Calculate diagnostics using complete six-variable observations."""
+
+    complete_rows = [
+        row for row in rows
+        if all(
+            row.get(feature) is not None
+            for feature in features
+        )
+    ]
+
+    sample_size = len(complete_rows)
+    feature_count = len(features)
+
+    missing_data = {}
+
+    for feature in features:
+        missing_count = sum(
+            1 for row in rows
+            if row.get(feature) is None
+        )
+
+        missing_data[feature] = {
+            "missingCount": missing_count,
+            "missingPercentage": (
+                missing_count / len(rows) * 100
+                if rows else 0
+            )
+        }
+
+    result = {
+        "sampleSize": sample_size,
+        "totalObservations": len(rows),
+        "facilityCount": len({
+            row["facility_id"] for row in rows
+        }),
+        "completeCasePercentage": (
+            sample_size / len(rows) * 100
+            if rows else 0
+        ),
+        "missingData": missing_data,
+        "correlationMatrix": [],
+        "vif": [],
+        "kmo": None,
+        "bartlett": None,
+        "status": "insufficient_data"
+    }
+
+    if sample_size <= feature_count:
+        result["message"] = (
+            "Insufficient complete observations for six-variable diagnostics."
+        )
+        return result
+
+    data = [
+        [row[feature] for feature in features]
+        for row in complete_rows
+    ]
+
+    try:
+        correlation = calculate_correlation_matrix(data)
+
+        result["correlationMatrix"] = [
+            {
+                "feature": features[i],
+                "values": correlation[i]
+            }
+            for i in range(feature_count)
+        ]
+
+        result["vif"] = [
+            {
+                "feature": features[i],
+                "value": value
+            }
+            for i, value in enumerate(
+                calculate_vif(correlation)
+            )
+        ]
+
+        result["kmo"] = calculate_kmo(correlation)
+
+        result["bartlett"] = calculate_bartlett_test(
+            correlation,
+            sample_size
+        )
+
+        result["status"] = "calculated"
+
+    except ValueError as error:
+        result["status"] = "calculation_limited"
+        result["message"] = str(error)
+
+    return result
 
 
 # ==========================================
@@ -549,16 +1019,16 @@ def get_collection_records(collection_name, facility_ids):
     return records_by_facility
 
 
+
 def _build_pca_results():
 
-    # Retrieve active facilities
     facilities = [
         {
-            **document.to_dict(),
+            **(document.to_dict() or {}),
             "facilityId": document.id
         }
         for document in db.collection("facilities").stream()
-        if document.to_dict().get("active") is not False
+        if (document.to_dict() or {}).get("active") is not False
     ]
 
     if not facilities:
@@ -569,134 +1039,209 @@ def _build_pca_results():
         for facility in facilities
     ]
 
-    # Retrieve all three collections in batches
     energy_by_facility = get_collection_records(
-        "energy_data",
-        facility_ids
+        "energy_data", facility_ids
     )
 
     costs_by_facility = get_collection_records(
-        "cost_data",
-        facility_ids
+        "cost_data", facility_ids
     )
 
     environmental_by_facility = get_collection_records(
-        "environmental_data",
-        facility_ids
+        "environmental_data", facility_ids
     )
 
     rows = []
 
-    # Process facilities individually to preserve
-    # the original PCA observation grouping.
+    def get_month(record, fields):
+
+        for field in fields:
+            value = record.get(field)
+
+            if isinstance(value, str) and len(value) >= 7:
+                if value[4:5] == "-":
+                    return value[:7]
+
+            date = to_date(value)
+
+            if date:
+                return date.strftime("%Y-%m")
+
+        return None
+
+    def average(values):
+
+        valid = [
+            value for value in values
+            if value is not None
+        ]
+
+        return (
+            sum(valid) / len(valid)
+            if valid else None
+        )
+
     for facility in facilities:
 
         facility_id = facility["facilityId"]
 
-        energy = energy_by_facility.get(
-            facility_id, []
-        )
-
-        costs = costs_by_facility.get(
-            facility_id, []
-        )
-
+        energy = energy_by_facility.get(facility_id, [])
+        costs = costs_by_facility.get(facility_id, [])
         environmental = environmental_by_facility.get(
             facility_id, []
         )
 
-        # Match costs using energy_id
-        cost_by_energy_id = {}
+        # ----------------------------------
+        # MONTHLY ENERGY AGGREGATION
+        # ----------------------------------
 
-        for cost in costs:
+        energy_months = defaultdict(list)
 
-            energy_id = cost.get("energy_id")
+        for record in energy:
 
-            if energy_id:
-                cost_by_energy_id[energy_id] = cost
+            month = get_month(
+                record,
+                ["record_date", "timestamp"]
+            )
 
-        # Match environmental data by UTC hour
-        environment_by_hour = {}
+            consumption = to_number(
+                record.get("electricity_consumption_kwh")
+            )
+
+            if month and consumption is not None:
+                energy_months[month].append({
+                    "consumption": consumption,
+                    "period": record.get("period")
+                })
+
+        monthly_energy = {}
+
+        for month, records in energy_months.items():
+
+            # Prefer hourly master records when available.
+            # Use daily records only when hourly records
+            # are unavailable for that facility/month.
+            hourly_records = [
+                record for record in records
+                if str(record["period"] or "").lower() != "daily"
+            ]
+
+            selected = hourly_records or records
+
+            monthly_energy[month] = sum(
+                record["consumption"]
+                for record in selected
+            )
+
+        # ----------------------------------
+        # MONTHLY COST AGGREGATION
+        # ----------------------------------
+
+        cost_months = defaultdict(list)
+
+        for record in costs:
+
+            month = get_month(
+                record,
+                ["month", "record_date"]
+            )
+
+            if month:
+                cost_months[month].append(record)
+
+        monthly_cost = {}
+
+        for month, records in cost_months.items():
+
+            monthly_cost[month] = {
+                "electricity_cost": average([
+                    to_number(
+                        record.get("electricity_cost")
+                        if record.get("electricity_cost") is not None
+                        else record.get("total_electricity_cost_rm")
+                    )
+                    for record in records
+                ]),
+
+                "cost_per_kwh": average([
+                    to_number(record.get("cost_per_kwh"))
+                    for record in records
+                    if (
+                        to_number(record.get("monthly_energy_kwh")) is not None
+                        and to_number(record.get("monthly_energy_kwh")) > 0
+                        and to_number(record.get("cost_per_kwh")) is not None
+                        and to_number(record.get("cost_per_kwh")) > 0
+                    )
+                ])
+            }
+
+        # ----------------------------------
+        # MONTHLY ENVIRONMENTAL AGGREGATION
+        # ----------------------------------
+
+        environment_months = defaultdict(list)
 
         for record in environmental:
 
-            key = get_hourly_key(
-                record.get("timestamp")
+            month = get_month(
+                record,
+                ["timestamp", "record_date"]
             )
 
-            if key:
-                environment_by_hour[
-                    f"{facility_id}_{key}"
-                ] = record
+            if month:
+                environment_months[month].append(record)
 
-        # One hourly observation per energy record
-        for record in energy:
+        monthly_environment = {}
 
-            hour_key = get_hourly_key(
-                record.get("record_date")
-                or record.get("timestamp")
-            )
+        for month, records in environment_months.items():
 
-            energy_id = (
-                record.get("energy_id")
-                or record["_document_id"]
-            )
+            monthly_environment[month] = {
+                "temperature": average([
+                    to_number(record.get("temperature"))
+                    for record in records
+                ]),
 
-            cost = cost_by_energy_id.get(
-                energy_id
-            )
+                "humidity": average([
+                    to_number(record.get("humidity"))
+                    for record in records
+                ])
+            }
 
-            environment = (
-                environment_by_hour.get(
-                    f"{facility_id}_{hour_key}"
-                )
-                if hour_key
-                else None
-            )
+        # ----------------------------------
+        # JOIN USING FACILITY + MONTH
+        # ----------------------------------
+
+        for month, consumption in monthly_energy.items():
+
+            cost = monthly_cost.get(month, {})
+            environment = monthly_environment.get(month, {})
 
             rows.append({
                 "facility_id": facility_id,
+                "month": month,
 
-                "electricity_consumption_kwh": to_number(
-                    record.get("electricity_consumption_kwh")
+                "electricity_consumption_kwh": consumption,
+
+                "electricity_cost": cost.get(
+                    "electricity_cost"
                 ),
 
-                "peak_demand_kw": to_number(
-                    record.get("peak_demand_kw")
+                "cost_per_kwh": cost.get(
+                    "cost_per_kwh"
                 ),
 
-                "energy_use_intensity": to_number(
-                    record.get("energy_use_intensity")
+                "temperature": environment.get(
+                    "temperature"
                 ),
 
-                "electricity_cost": to_number(
-                    cost.get("electricity_cost") if cost else None
-                ),
-
-                "cost_per_kwh": to_number(
-                    cost.get("cost_per_kwh") if cost else None
-                ),
-
-                "temperature": to_number(
-                    environment.get("temperature") if environment else None
-                ),
-
-                "humidity": to_number(
-                    environment.get("humidity") if environment else None
-                ),
-
-                "rainfall": to_number(
-                    environment.get("rainfall") if environment else None
-                ),
-
-                "solar_radiation": to_number(
-                    environment.get("solar_radiation") if environment else None
+                "humidity": environment.get(
+                    "humidity"
                 )
             })
 
-    if len(rows) < 2:
+    if not rows:
         raise ValueError(
-            "Insufficient hourly energy records."
+            "No monthly PCA observations could be constructed."
         )
 
     result = perform_pca(rows)
@@ -705,9 +1250,17 @@ def _build_pca_results():
         row["facility_id"] for row in rows
     })
 
-    result["analysisType"] = "Hourly"
-    result["firstObservation"] = None
-    result["lastObservation"] = None
+    result["analysisType"] = "Monthly"
+
+    months = sorted({
+        row["month"] for row in rows
+    })
+
+    result["firstObservation"] = months[0] if months else None
+    result["lastObservation"] = months[-1] if months else None
+
+    result["observationUnit"] = "Facility-Month"
+    result["excludedPeakDemand"] = True
 
     return result
 
